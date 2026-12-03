@@ -45,14 +45,16 @@ window.CoastalInterior={create(api){
   const named=(g,name)=>{g.name=name;return g;};
   function group(name,x,y,z,angle=0){const g=named(new THREE.Group(),name);g.position.set(x,y,z);g.rotation.y=angle;room.add(g);return g;}
   function canvasMap(draw,w=512,h=512){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;}
-  function fromBlender(name){const a=CoastalSoftgoods[name],g=new THREE.BufferGeometry();const decode=(v,T)=>{const str=atob(v),bytes=new Uint8Array(str.length);for(let i=0;i<str.length;i++)bytes[i]=str.charCodeAt(i);return new T(bytes.buffer);};for(const [key,n] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(decode(a[key],Float32Array),n));g.setIndex(new THREE.BufferAttribute(decode(a.index,Uint32Array),1));g.computeBoundingBox();return g;}
+  function fromBlender(name){const a=CoastalSoftgoods[name],g=new THREE.BufferGeometry();const decode=(v,T)=>{const str=atob(v),bytes=new Uint8Array(str.length);for(let i=0;i<str.length;i++)bytes[i]=str.charCodeAt(i);return new T(bytes.buffer);};for(const [key,n] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(decode(a[key],Float32Array),n));g.setIndex(new THREE.BufferAttribute(decode(a.index,Uint16Array),1));g.computeBoundingBox();return g;}
   const pillowGeometry=fromBlender('pillow');
   function pillow(w,h,d,mat,parent,x,y,z){const p=mesh(pillowGeometry,mat,parent,x,y,z);p.scale.set(w,h,d);p.castShadow=p.receiveShadow=true;return p;}
+  const potMat=makeMaterial('#62533e',.94);
+  const soilMat=makeMaterial('#25251d');
+  const leafMat=makeMaterial('#405133',.89,{side:THREE.DoubleSide});
   function plant(parent,x,y,z,s=1){
-    cylinder(.23*s,.17*s,.40*s,makeMaterial('#62533e',.94),parent,x,y+.2*s,z);
-    cylinder(.20*s,.20*s,.015,makeMaterial('#25251d'),parent,x,y+.41*s,z);
+    cylinder(.23*s,.17*s,.40*s,potMat,parent,x,y+.2*s,z);
+    cylinder(.20*s,.20*s,.015,soilMat,parent,x,y+.41*s,z);
     if(nature&&s>=.9){const fern=nature.createFern(parent,x,y+.41*s,z,.42*s,x<-7?'b':'c');fern.rotation.y=x<-7?.7:-.3;return;}
-    const leafMat=makeMaterial('#405133',.89,{side:THREE.DoubleSide});
     for(let i=0;i<17;i++){
       const a=i*2.39996,l=(.42+(i%5)*.09)*s,verts=[],inds=[];
       for(let j=0;j<=10;j++){const t=j/10,r=l*t*.7,yy=l*Math.sin(t*2.0),w=Math.sin(t*Math.PI)*.075*s;
@@ -62,10 +64,11 @@ window.CoastalInterior={create(api){
       const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));geo.setIndex(inds);geo.computeVertexNormals();const leaf=mesh(geo,leafMat,parent);leaf.castShadow=true;
     }
   }
+  const lampShadeMat=makeMaterial('#f5dcb0',.92,{emissive:'#d98738',emissiveIntensity:.24});
   function lamp(parent,x,y,z,s=.8){
     cylinder(.18*s,.22*s,.09*s,materials.cream,parent,x,y+.045*s,z);
     rod([x,y+.05*s,z],[x,y+.55*s,z],.018*s,materials.metal,parent);
-    cylinder(.18*s,.29*s,.34*s,makeMaterial('#f5dcb0',.92,{emissive:'#d98738',emissiveIntensity:.24}),parent,x,y+.65*s,z,28);
+    cylinder(.18*s,.29*s,.34*s,lampShadeMat,parent,x,y+.65*s,z,28);
     sphere(.065*s,materials.glow,parent,x,y+.51*s,z).castShadow=false;warmLight(parent,x,y+.48*s,z,3.8,3.8).color.set('#ffcc8c');halo(parent,x,y+.5*s,z,.8,.14);
   }
   // Clear glass frontage and a solid equipment wall correspond to the plan.
@@ -82,7 +85,7 @@ window.CoastalInterior={create(api){
   for(const x of[-.51,.51]){const p=pillow(.89,.31,.66,darkCloth,bed,x,1.29,-.86);p.rotation.x=.78;p.rotation.z=-x*.13;}
   // Locally simulated in Blender, then embedded as real, inspectable geometry.
   const quilt=fromBlender('quilt'),blanket=mesh(quilt,duvet,bed);blanket.name='Blender-simulated cotton duvet';blanket.castShadow=blanket.receiveShadow=true;
-  const turnback=mesh(fromBlender('turnback'),linen.clone(),bed);turnback.name='Folded linen header';turnback.castShadow=turnback.receiveShadow=true;
+  const turnback=mesh(fromBlender('turnback'),linen,bed);turnback.name='Folded linen header';turnback.castShadow=turnback.receiveShadow=true;
   for(const x of[-10.48,-6.82]){
     rounded(.68,.59,.72,.035,materials.wood,room,x,floor+.32,-7.23);
     box(.54,.24,.025,materials.darkWood,room,x,floor+.36,-6.855);rod([x-.10,floor+.39,-6.82],[x+.10,floor+.39,-6.82],.012,materials.metal,room);
@@ -168,10 +171,11 @@ window.CoastalInterior={create(api){
   const rugMap=canvasMap((c,w,h)=>{c.fillStyle='#bdb6a6';c.fillRect(0,0,w,h);c.fillStyle='#292729';for(let i=0;i<120;i++){const a=i*2.39996,r=25+Math.sqrt(i/120)*205,x=w/2+Math.cos(a)*r,y=h/2+Math.sin(a)*r;c.beginPath();c.ellipse(x,y,9+(i%4)*3,4+i%7,a,0,7);c.fill();}c.strokeStyle='#292729';c.lineWidth=13;c.beginPath();c.arc(w/2,h/2,245,0,7);c.stroke();});
   const rug=mesh(new THREE.CircleGeometry(1.05,64),makeMaterial('#ffffff',1,{map:rugMap}),desk,0,.025,1.22);rug.rotation.x=-Math.PI/2;
   // Violet/cyan hexagonal panels and quiet screen spill, as in the reference.
+  const violetHexMat=new THREE.MeshBasicMaterial({color:'#c25de1',toneMapped:false});
+  const cyanHexMat=new THREE.MeshBasicMaterial({color:'#56afd9',toneMapped:false});
   for(let i=0;i<8;i++){
     const x=-.92+(i%4)*.43,y=2.82+Math.floor(i/4)*.37;
-    const mat=new THREE.MeshBasicMaterial({color:i<4?'#c25de1':'#56afd9',toneMapped:false});
-    const hex=mesh(new THREE.CircleGeometry(.235,6),mat,desk,x,y,-.52);hex.rotation.z=Math.PI/6;
+    const hex=mesh(new THREE.CircleGeometry(.235,6),i<4?violetHexMat:cyanHexMat,desk,x,y,-.52);hex.rotation.z=Math.PI/6;
   }
   const violet=new THREE.PointLight('#a446ff',1.7,3,2);violet.position.set(0,2.70,-.25);desk.add(violet);
   const blue=new THREE.PointLight('#5baddb',1.1,2.5,2);blue.position.set(0,1.8,.20);desk.add(blue);

@@ -15,41 +15,11 @@
         "role": "Scanning"
       }
     ],
-    "conversion": "Original source mesh separated by complete plant; world transforms baked; Y-up, centered X/Z and normalized to unit height. Original 1K diffuse/alpha/GL normal maps embedded unchanged.",
+    "conversion": "Original source mesh separated by complete plant; world transforms baked; Y-up, centered X/Z and normalized to unit height. The 1K diffuse uses WebP, the 1K OpenGL normal uses 4:4:4 JPEG, and the original 16-bit 1K alpha PNG is embedded unchanged.",
     "tool": "Blender 5.2.3 LTS",
     "originalCreator": false
   },
   "variants": [
-    {
-      "name": "fern_02_a",
-      "vertices": 536,
-      "triangles": 784,
-      "bounds": [
-        [
-          -0.9622277,
-          0.0,
-          -1.0694099
-        ],
-        [
-          0.9622277,
-          1.0,
-          1.0694099
-        ]
-      ],
-      "originalBoundsYUp": [
-        [
-          -0.2976572513580322,
-          -0.028773518279194832,
-          0.6887320280075073
-        ],
-        [
-          0.2542833685874939,
-          0.2580300271511078,
-          1.3021531105041504
-        ]
-      ],
-      "originalHeightMeters": 0.2868035454303026
-    },
     {
       "name": "fern_02_b",
       "vertices": 1640,
@@ -109,40 +79,9 @@
         ]
       ],
       "originalHeightMeters": 0.3490203693509102
-    },
-    {
-      "name": "fern_02_d",
-      "vertices": 561,
-      "triangles": 816,
-      "bounds": [
-        [
-          -1.3440066,
-          0.0,
-          -1.3920998
-        ],
-        [
-          1.3440066,
-          1.0,
-          1.3920998
-        ]
-      ],
-      "originalBoundsYUp": [
-        [
-          0.7092198133468628,
-          -0.013578944839537144,
-          0.6478629112243652
-        ],
-        [
-          1.2820019721984863,
-          0.19950860738754272,
-          1.2411412000656128
-        ]
-      ],
-      "originalHeightMeters": 0.21308755222707987
     }
   ],
-  "totalSourceTriangles": 6232,
-  "worstCaseThreePlantsTriangles": 7152,
+  "totalExportedTriangles": 4632,
   "textureDimensions": {
     "diffuse": [
       1024,
@@ -157,6 +96,6 @@
       1024
     ]
   },
-  "generatedJavaScriptBytes": 1303347,
-  "generatedJavaScriptSHA256": "8476535fbc871b50ccb0849fea6bf1efcdec5f5327eb0bf769180ef54743d91b"
+  "generatedJavaScriptBytes": 826713,
+  "generatedJavaScriptSHA256": "97685d8d28db228d4c897069d279defb1d59d5e1bd07dde2d0871391f293414f"
 }

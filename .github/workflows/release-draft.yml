@@ -1,0 +1,77 @@
+name: Build offline release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag with the offline build script
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-draft-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate tag name
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: git check-ref-format "refs/tags/$RELEASE_TAG"
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build offline HTML and checksum
+        run: |
+          rm -f -- "offline/暮岸.html"
+          node scripts/build-offline.cjs
+          test -s "offline/暮岸.html"
+          mkdir -p release-assets
+          cp -- "offline/暮岸.html" release-assets/coastal-dusk.html
+          cd release-assets
+          sha256sum coastal-dusk.html > coastal-dusk.html.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-release
+          path: |
+            release-assets/coastal-dusk.html
+            release-assets/coastal-dusk.html.sha256
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-release
+          path: release-assets
+      - name: Create a new draft and attach the verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        working-directory: release-assets
+        run: |
+          sha256sum -c coastal-dusk.html.sha256
+          existing_tags="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -Fxq -- "$RELEASE_TAG" <<< "$existing_tags"; then
+            echo "A release or draft already exists for $RELEASE_TAG." >&2
+            exit 1
+          fi
+          gh release create --draft --verify-tag --title "$RELEASE_TAG" \
+            --notes "Self-contained offline HTML and its SHA-256 checksum." \
+            -- "$RELEASE_TAG" coastal-dusk.html coastal-dusk.html.sha256

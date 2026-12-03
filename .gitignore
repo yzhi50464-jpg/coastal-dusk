@@ -3,3 +3,5 @@ Thumbs.db
 node_modules/
 __pycache__/
 *.blend[0-9]*
+/models/coast-rocks-05/original/coast_rocks_05.bin
+/offline/暮岸.html

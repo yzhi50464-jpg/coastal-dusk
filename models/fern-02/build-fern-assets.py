@@ -1,4 +1,4 @@
-"""Convert the original CC0 Fern 02 blend into four offline Three.js clumps.
+"""Convert the original CC0 Fern 02 blend into the two Three.js clumps used by the room.
 
 Run with Blender in background mode. This is a deterministic geometry/material
 conversion, not an AI-generated asset, remesh, or scan authored by this project.
@@ -75,14 +75,19 @@ def mesh_record(obj):
     }
 
 
-meshes = [mesh_record(obj) for obj in sorted(bpy.context.scene.objects, key=lambda item: item.name) if obj.type == 'MESH']
-if len(meshes) != 4:
-    raise RuntimeError('Expected four separate complete fern clumps')
+VARIANTS = ('fern_02_b', 'fern_02_c')
+objects = bpy.context.scene.objects
+meshes = []
+for name in VARIANTS:
+    obj = objects.get(name)
+    if obj is None or obj.type != 'MESH':
+        raise RuntimeError('Missing complete fern clump: ' + name)
+    meshes.append(mesh_record(obj))
 textures = {}
 for name, path, mime in [
-    ('diffuse', 'textures/fern_02_diff_1k.jpg', 'image/jpeg'),
+    ('diffuse', 'processed/diffuse.webp', 'image/webp'),
     ('alpha', 'textures/fern_02_alpha_1k.png', 'image/png'),
-    ('normal', 'textures/fern_02_nor_gl_1k.jpg', 'image/jpeg'),
+    ('normal', 'processed/normal.jpg', 'image/jpeg'),
 ]:
     image = bpy.data.images.load(str(ROOT / path), check_existing=False)
     if tuple(image.size) != (1024, 1024):
@@ -92,22 +97,21 @@ for name, path, mime in [
 provenance = {
     'asset': 'Poly Haven Fern 02', 'source': MANIFEST['source'], 'license': MANIFEST['license'],
     'licenseURL': MANIFEST['licenseURL'], 'legalCode': MANIFEST['legalCode'], 'authors': MANIFEST['authors'],
-    'conversion': 'Original source mesh separated by complete plant; world transforms baked; Y-up, centered X/Z and normalized to unit height. Original 1K diffuse/alpha/GL normal maps embedded unchanged.',
+    'conversion': 'Original source mesh separated by complete plant; world transforms baked; Y-up, centered X/Z and normalized to unit height. The 1K diffuse uses WebP, the 1K OpenGL normal uses 4:4:4 JPEG, and the original 16-bit 1K alpha PNG is embedded unchanged.',
     'tool': 'Blender ' + bpy.app.version_string, 'originalCreator': False,
 }
 payload = {'meshes': meshes, 'textures': textures, 'provenance': provenance}
 template = (ROOT / 'nature-runtime.js').read_text(encoding='utf-8')
 output = template.replace('/*__FERN_PAYLOAD__*/ null', json.dumps(payload, separators=(',', ':')))
 target = ROOT.parent.parent / 'nature-assets.js'
-target.write_text(output, encoding='utf-8')
+target.write_text(output, encoding='utf-8', newline='\n')
 summary = {
     'provenance': provenance,
     'variants': [{key: mesh[key] for key in ['name', 'vertices', 'triangles', 'bounds', 'originalBoundsYUp', 'originalHeightMeters']} for mesh in meshes],
-    'totalSourceTriangles': sum(mesh['triangles'] for mesh in meshes),
-    'worstCaseThreePlantsTriangles': max(mesh['triangles'] for mesh in meshes) * 3,
+    'totalExportedTriangles': sum(mesh['triangles'] for mesh in meshes),
     'textureDimensions': {name: [1024, 1024] for name in textures},
     'generatedJavaScriptBytes': target.stat().st_size,
     'generatedJavaScriptSHA256': hashlib.sha256(target.read_bytes()).hexdigest(),
 }
-(ROOT / 'fern-build.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+(ROOT / 'fern-build.json').write_text(json.dumps(summary, indent=2), encoding='utf-8', newline='\n')
 print('FERN_BUILD', json.dumps(summary), flush=True)

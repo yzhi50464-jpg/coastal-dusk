@@ -12,6 +12,6 @@
 blender --background --factory-startup --threads 6 --python models/build-softgoods.py
 ```
 
-Blender 使用 Z 向上；导出转换为 Three.js Y 向上、床组局部坐标。导出数据以 Base64 保存 Float32 顶点/法线/UV 和 Uint32 索引，解码后仍为普通可检查的三维网格。
+Blender 使用 Z 向上；导出转换为 Three.js Y 向上、床组局部坐标。导出数据以 Base64 保存 Float32 顶点/法线/UV 和 Uint16 索引，生成器会核对所有索引均落在网格顶点范围内，且小于 WebGL 2 保留的重启索引 65535。解码后仍为普通可检查的三维网格。
 
 在原项目工作区，单文件网页可重新执行 `work/package.cjs` 打包；如果仅使用源码包，直接打开 `index.html` 即可使用更新后的 `softgoods.js`。正常观看网页不需要 Blender。

@@ -26,7 +26,7 @@
   <footer class="ui footer"><div class="location"><span class="coordinate">35° N &nbsp; / &nbsp; 139° E</span><span class="location-name">想象中的海岸 · 此刻无需抵达</span></div>
     <nav class="controls" aria-label="场景控制"><div class="view-switch"><button id="view-wide" class="active" aria-pressed="true">海岸全景</button><button id="view-deck" aria-pressed="false">露台时光</button></div><span class="divider"></span><button id="settings" class="icon-button" title="氛围设置" aria-label="氛围设置" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button><button id="pause" class="icon-button" title="暂停画面（空格）" aria-label="暂停画面"><svg viewBox="0 0 24 24"><path id="pause-symbol" d="M9 6v12m6-12v12"/></svg></button><button id="fullscreen" class="icon-button" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg></button></nav>
     <label class="interior-views" for="view-interior"><span>走进木屋</span><select id="view-interior" aria-label="室内视角"><option value="">选择室内视角</option><option value="room">卧室与工作区 · 3</option><option value="bedsea">床边看海 · 4</option><option value="plan">去屋顶俯视 · 5</option></select></label>
-    <span class="hint">拖动环顾 · 滚轮靠近 <span>H 隐藏界面 · 1–5 切换视角</span></span>
+    <span class="hint">拖动环顾 · 滚轮靠近 <span>1–5 切换视角 · WASD 室内移动 · R 复位</span></span>
   </footer>
   <div id="toast" role="status"></div>
   <div id="graphics-status" hidden role="status"><span id="graphics-message">正在恢复画面…</span><button onclick="location.reload()">重新载入</button></div>
@@ -41,6 +41,14 @@
   <script src="post.js"></script>
   <script src="softgoods.js"></script>
   <script src="interior.js"></script>
+  <script src="sky.js"></script>
+  <script src="lighting.js"></script>
+  <script src="cabin.js"></script>
+  <script src="terrace.js"></script>
+  <script src="backshore.js"></script>
+  <script src="headland.js"></script>
+  <script src="audio.js"></script>
+  <script src="controls.js"></script>
   <script src="scene.js"></script>
 </body>
 </html>

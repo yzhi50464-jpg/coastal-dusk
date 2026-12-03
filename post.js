@@ -4,22 +4,23 @@
   window.CoastalPost = {
     create({ THREE, renderer, scene, camera, quality }) {
       const fallback = { enabled: false, available:false, render: () => renderer.render(scene, camera), resize() {},setQuality(){} };
-      if (!quality.capabilities.hdr) return fallback;
-      let profile=quality.current(),active=profile.post!=='off';
+      if (!quality.capabilities.webgl2 || !quality.capabilities.hdr) return fallback;
+      const profile=quality.current();
+      let active=profile.post!=='off';
 
       const size = new THREE.Vector2();
-      const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
-      depth.format = THREE.DepthFormat;
-      depth.minFilter = depth.magFilter = THREE.NearestFilter;
-      const color = new THREE.WebGLRenderTarget(1, 1, {
-        type: THREE.HalfFloatType, format: THREE.RGBAFormat,
-        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-        depthBuffer: true, stencilBuffer: false, depthTexture: depth
-      });
-      color.texture.colorSpace = THREE.LinearSRGBColorSpace;
-      // WebGL 2 resolves the multisampled depth attachment into the depth
-      // texture before the following passes, keeping fine wicker/roof edges.
-      color.samples = profile.samples;
+      function createColorTarget(samples) {
+        const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+        depth.format = THREE.DepthFormat;
+        depth.minFilter = depth.magFilter = THREE.NearestFilter;
+        // WebGL 2 resolves multisampled depth into this texture for SSAO.
+        return new THREE.WebGLRenderTarget(1, 1, {
+          type: THREE.HalfFloatType, format: THREE.RGBAFormat, colorSpace: THREE.LinearSRGBColorSpace,
+          minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+          depthBuffer: true, stencilBuffer: false, depthTexture: depth, samples
+        });
+      }
+      let color = createColorTarget(profile.samples);
       const target = () => new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType, format: THREE.RGBAFormat,
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -47,8 +48,9 @@
           depthTest: false, depthWrite: false, blending: THREE.NoBlending
         });
       }
-      const common = { tDepth: { value: depth }, projectionInverse: { value: camera.projectionMatrixInverse } };
-      const ao = shader({ ...common,
+      const depthInput = { value: color.depthTexture };
+      const ao = shader({
+        tDepth: depthInput, projectionInverse: { value: camera.projectionMatrixInverse },
         projection: { value: camera.projectionMatrix },
         viewInverse: { value: camera.matrixWorld },
         radius: { value: .43 },sampleCount:{value:profile.aoSamples||8}
@@ -93,18 +95,25 @@
         }
       `);
       ao.extensions.derivatives = true;
-      const aoBlur = shader({ ...common, tInput: { value: aoA.texture }, stepUV: { value: new THREE.Vector2() } }, `
+      const aoBlur = shader({
+        tDepth: depthInput, tInput: { value: aoA.texture }, stepUV: { value: new THREE.Vector2() },
+        cameraNear: { value: camera.near }, cameraFar: { value: camera.far }
+      }, `
         varying vec2 vUv;
-        uniform sampler2D tInput;
+        uniform sampler2D tInput,tDepth;
         uniform vec2 stepUV;
-        ${reconstruct}
+        uniform float cameraNear,cameraFar;
+        #include <packing>
+        float viewZ(vec2 uv){
+          return perspectiveDepthToViewZ(texture2D(tDepth,uv).x,cameraNear,cameraFar);
+        }
         void main(){
-          float z=viewPosition(vUv).z;
+          float z=viewZ(vUv);
           float sum=0.,weight=0.;
           for(int i=-3;i<=3;i++){
             float k=float(i);
             vec2 uv=vUv+stepUV*k;
-            float dz=abs(viewPosition(uv).z-z);
+            float dz=abs(viewZ(uv)-z);
             float w=exp(-k*k*.26)*exp(-dz/max(.025,-z*.004));
             sum+=texture2D(tInput,uv).r*w;weight+=w;
           }
@@ -172,7 +181,18 @@
       resize();
       let warned = false;
       const api = { enabled: active, available:true,resize,
-        setQuality(next){profile=next;active=next.post!=='off';api.enabled=active;ao.uniforms.sampleCount.value=next.aoSamples||8;if(color.samples!==next.samples){color.dispose();color.samples=next.samples;}resize();},
+        setQuality(next){
+          active=next.post!=='off';api.enabled=active;ao.uniforms.sampleCount.value=next.aoSamples||8;
+          if(color.samples!==next.samples){
+            const previous=color;
+            color=createColorTarget(next.samples);
+            depthInput.value=color.depthTexture;
+            bright.uniforms.tInput.value=color.texture;
+            finish.uniforms.tColor.value=color.texture;
+            previous.dispose();
+          }
+          resize();
+        },
         render() {
           if (!api.enabled) { renderer.render(scene, camera); return; }
           const previousTarget = renderer.getRenderTarget();
@@ -186,6 +206,8 @@
             renderer.setRenderTarget(color);
             renderer.render(scene, camera);
             pass(ao, aoA);
+            aoBlur.uniforms.cameraNear.value= camera.near;
+            aoBlur.uniforms.cameraFar.value= camera.far;
             aoBlur.uniforms.tInput.value = aoA.texture;
             aoBlur.uniforms.stepUV.value.set(1 / halfWidth, 0); pass(aoBlur, aoB);
             aoBlur.uniforms.tInput.value = aoB.texture;

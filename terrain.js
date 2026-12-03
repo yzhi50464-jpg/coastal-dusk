@@ -67,17 +67,20 @@
         shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor=mix(.91,.36,1.-smoothstep(.08,.72,coastWorld.y));`);
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          float e=.012;
-          vec3 cg=vec3(coastRelief(coastWorld+vec3(e,0,0))-coastRelief(coastWorld-vec3(e,0,0)),coastRelief(coastWorld+vec3(0,e,0))-coastRelief(coastWorld-vec3(0,e,0)),coastRelief(coastWorld+vec3(0,0,e))-coastRelief(coastWorld-vec3(0,0,e)))/(e*2.);
-          vec3 vg=mat3(viewMatrix)*cg;normal=normalize(normal-(vg-normal*dot(normal,vg))*.32);`);
-        shader.fragmentShader=shader.fragmentShader.replace('normal-(vg-normal*dot(normal,vg))*.32);',`normal-(vg-normal*dot(normal,vg))*.32);
+          float reliefWeight=1.-smoothstep(18.,32.,length(vViewPosition));
+          if(reliefWeight>0.){
+            float e=.012;
+            vec3 cg=vec3(coastRelief(coastWorld+vec3(e,0,0))-coastRelief(coastWorld-vec3(e,0,0)),coastRelief(coastWorld+vec3(0,e,0))-coastRelief(coastWorld-vec3(0,e,0)),coastRelief(coastWorld+vec3(0,0,e))-coastRelief(coastWorld-vec3(0,0,e)))/(e*2.);
+            vec3 vg=mat3(viewMatrix)*cg;
+            normal=normalize(normal-(vg-normal*dot(normal,vg))*(.32*reliefWeight));
+          }
           // Fine relief inferred from local stone luminance, not a scanned normal map.
           vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
           vec3 r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1);
           vec3 grad=sign(det)*(dFdx(stoneHeight)*r1+dFdy(stoneHeight)*r2);
           normal=normalize(abs(det)*normal-grad*.038);`);
       };
-      stoneMat.customProgramCacheKey = () => 'coast-weathered-stone-5';
+      stoneMat.customProgramCacheKey = () => 'coast-weathered-stone-6';
 
       // Radial sampling of a softly intersected cleavage hull gives weathered
       // edges and irregular relief, while retaining a geological slab structure.
@@ -123,9 +126,8 @@
         geometry.computeBoundingSphere();return geometry;
       }
       const rockGeos = stonePositions.map((_,i) => clippedRockGeometry(i));
-      const foamCandidates = [];
       const rockRotation = new THREE.Matrix4(),rockEuler = new THREE.Euler();
-      function rock(x, y, z, sx, sy, sz, sea = false, rotation = rr(0,6.283),foundation=false) {
+      function rock(x, y, z, sx, sy, sz, rotation = rr(0,6.283),foundation=false) {
         const rx=rr(-.20,.20),rz=rr(-.23,.23);
         if(isApproach(x,z,Math.max(sx,sz)))y=Math.min(y,landHeight(x,z)-Math.max(sx,sy,sz)*1.3);
         // A hard geometric envelope protects the entire deck, including outer posts.
@@ -136,7 +138,6 @@
         }
         const index = Math.floor(rand() * rockGeos.length);
         stonePositions[index].push({ x,y,z,sx,sy,sz,ry:rotation,rx,rz,foundation });
-        if (sea && y + sy > .18) foamCandidates.push({ x,z,r:Math.max(sx,sz)*.80,exposure:clamp((y+sy)*.8,.3,1) });
       }
 
       // Contiguous uneven ground reaches all the way down to the intertidal band.
@@ -151,17 +152,17 @@
       // Layered outcrops, broken ledges and smaller rubble share one bedrock trend.
       for (let i = 0; i < 280; i++) {
         const z=rr(-125,40),inland=rr(-.2,13.5),x=shoreEdge(z)-inland,s=rr(.50,1.45),y=landHeight(x,z);
-        rock(x,y-.17,z,s*rr(.8,1.35),s*rr(.80,1.30),s*rr(.7,1.25),inland<.5,-.35+rr(-.7,.7));
+        rock(x,y-.17,z,s*rr(.8,1.35),s*rr(.80,1.30),s*rr(.7,1.25),-.35+rr(-.7,.7));
       }
       // Denser foreground with geological seams between split, oblique slabs.
       for (let i = 0; i < 120; i++) {
         const z=rr(-9,27),x=shoreEdge(z)-rr(-2.6,10.5),s=rr(.32,1.05),y=landHeight(x,z);
-        rock(x,y-.15,z,s*rr(1.0,1.55),s*rr(.85,1.5),s*rr(.75,1.4),x>shoreEdge(z)-.3,-.55+rr(-.5,.5));
+        rock(x,y-.15,z,s*rr(1.0,1.55),s*rr(.85,1.5),s*rr(.75,1.4),-.55+rr(-.5,.5));
       }
       // Small intertidal skerries remain low and partly submerged; no giant balls.
       for (let i = 0; i < 65; i++) {
         const z=rr(-62,29),x=shoreEdge(z)+rr(1.2,9),s=rr(.45,1.35);
-        rock(x,rr(-.48,-.20),z,s*rr(1,1.45),s*rr(.60,1.0),s*rr(.75,1.4),true,-.4+rr(-.3,.4));
+        rock(x,rr(-.48,-.20),z,s*rr(1,1.45),s*rr(.60,1.0),s*rr(.75,1.4),-.4+rr(-.3,.4));
       }
       for(let i=0;i<250;i++){
         const z=rr(-36,35),x=shoreEdge(z)-rr(-.2,16),s=rr(.08,.30);
@@ -170,8 +171,8 @@
       // Stone foundation and low retaining wall, fitted below the house sill.
       for(let row=0;row<3;row++)for(let i=0;i<16;i++){
         const y=1.16+row*.43,z=.03+i*.53,x=-18.72+i*.50;
-        for(const wallX of[-18.83,-11.35])rock(wallX,y,z,.32,.25,.32,false,rr(-.15,.15),true);
-        for(const wallZ of[-.20,8.24])rock(x,y,wallZ,.32,.25,.32,false,rr(-.15,.15),true);
+        for(const wallX of[-18.83,-11.35])rock(wallX,y,z,.32,.25,.32,rr(-.15,.15),true);
+        for(const wallZ of[-.20,8.24])rock(x,y,wallZ,.32,.25,.32,rr(-.15,.15),true);
       }
       // Group exposed bedrock into connected, oblique ledges. Foundation stones
       // and approach geometry remain untouched. No calls to rand() in this pass.
@@ -302,8 +303,6 @@
         const b=rock.geometry.boundingBox.clone().applyMatrix4(rock.matrixWorld);scannedBounds.push({min:b.min.toArray(),max:b.max.toArray(),center:[x,y,z]});
       }
       scene.userData.scannedReefs={count:scannedPlacements.length,triangles:reef?reef.stats.instanceTriangles:0,bounds:scannedBounds,source:reef?reef.stats.source:null};
-      foamCandidates.sort((a,b)=>b.r-a.r);const foamRocks=[];
-      for(const p of foamCandidates){if(foamRocks.some(q=>Math.hypot(q.x-p.x,q.y-p.z)<p.r+q.z+.8))continue;foamRocks.push(new THREE.Vector4(p.x,p.z,p.r,p.exposure));if(foamRocks.length===24)break;}
 
       // Distance to the actual irregular rock/ground footprint at the waterline.
       // Baking this once avoids one synthetic circular foam ring per boulder.
@@ -478,23 +477,59 @@
         if(isBuilding(x,z,.6)||isApproach(x,z,.3))continue;
         grassClump(x,landHeight(x,z)+.015,z,rr(.5,1.1));
       }
-      let leavesMesh=null,stemsMesh=null;
+      const landscapeLeafCount=leafItems.length;
+      let leavesMesh=null,stemsMesh=null,canopyLeaves=null,foliageColors=null,qualityScale=1;
+      const stemMaterial=new THREE.MeshStandardMaterial({color:'#635e3b',roughness:1});
+      function sampleFoliageColors(){
+        // Preserve the shared seeded draws at terrain creation and after each
+        // planter. Only the final samples need conversion to rendered colors.
+        const length=leafItems.length*3;
+        if(!foliageColors||foliageColors.length<length)foliageColors=new Float64Array(Math.ceil(length*1.05));
+        for(let i=0;i<leafItems.length;i++){
+          foliageColors[i*3]=rr(.19,.27)+leafItems[i].tint;
+          foliageColors[i*3+1]=rr(.20,.39);
+          foliageColors[i*3+2]=rr(.17,.32);
+        }
+      }
+      function foliageOrder(count){
+        // Creation order follows adjacent shoots. Interleave each shoot and
+        // crown across density buckets before counting instances from the front.
+        const buckets=Array.from({length:100},()=>[]);
+        for(let i=0;i<count;i++)buckets[Math.floor((i*.618033988749895%1)*buckets.length)].push(i);
+        return buckets.flat();
+      }
+      function setQualityScale(scale){
+        qualityScale=clamp(scale,0,1);
+        if(leavesMesh)leavesMesh.count=leavesMesh.instanceMatrix.count-landscapeLeafCount+Math.round(landscapeLeafCount*qualityScale);
+        if(canopyLeaves){
+          const data=canopyLeaves.parent.userData;
+          canopyLeaves.count=Math.round(data.leaves*qualityScale);
+          data.activeLeaves=canopyLeaves.count;
+          data.activeTriangles=data.triangles-(data.leaves-canopyLeaves.count)*canopyLeaves.geometry.index.count/3;
+        }
+      }
       function flushFoliage(){
+        if(!foliageColors)return;
         if(leavesMesh){leavesMesh.removeFromParent();leavesMesh.dispose();}
         leavesMesh=new THREE.InstancedMesh(leafGeo,leafMat,leafItems.length);
-        const quat=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),color=new THREE.Color();
-        leafItems.forEach((p,i)=>{
-          dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,0,0);quat.setFromUnitVectors(up,p.dir);dummy.quaternion.copy(quat);dummy.rotateY(p.twist);dummy.scale.set(p.s*(p.leafWidth||1),p.s,p.s);dummy.updateMatrix();leavesMesh.setMatrixAt(i,dummy.matrix);
-          color.setHSL(rr(.19,.27)+p.tint,rr(.20,.39),rr(.17,.32));leavesMesh.setColorAt(i,color);
-        });
+        leavesMesh.name='coastal-shrub-leaves';
+        const up=new THREE.Vector3(0,1,0),color=new THREE.Color();
+        const landscapeOrder=foliageOrder(landscapeLeafCount),planterCount=leafItems.length-landscapeLeafCount;
+        for(let i=0;i<leafItems.length;i++){
+          const source=i<planterCount?landscapeLeafCount+i:landscapeOrder[i-planterCount],p=leafItems[source];
+          dummy.position.set(p.x,p.y,p.z);dummy.quaternion.setFromUnitVectors(up,p.dir);dummy.rotateY(p.twist);dummy.scale.set(p.s*(p.leafWidth||1),p.s,p.s);dummy.updateMatrix();leavesMesh.setMatrixAt(i,dummy.matrix);
+          color.setHSL(foliageColors[source*3],foliageColors[source*3+1],foliageColors[source*3+2]);leavesMesh.setColorAt(i,color);
+        }
+        foliageColors=null;
         leavesMesh.castShadow=true;leavesMesh.receiveShadow=true;leavesMesh.computeBoundingSphere();scene.add(leavesMesh);
         if(stemsMesh){stemsMesh.geometry.dispose();stemsMesh.removeFromParent();}
         const stemsGeo=new THREE.BufferGeometry();stemsGeo.setAttribute('position',new THREE.Float32BufferAttribute(stemPositions,3));stemsGeo.computeVertexNormals();
-        stemsMesh=new THREE.Mesh(stemsGeo,new THREE.MeshStandardMaterial({color:'#635e3b',roughness:1}));stemsMesh.castShadow=true;stemsMesh.receiveShadow=true;scene.add(stemsMesh);
+        stemsMesh=new THREE.Mesh(stemsGeo,stemMaterial);stemsMesh.name='coastal-shrub-stems';stemsMesh.castShadow=true;stemsMesh.receiveShadow=true;scene.add(stemsMesh);
+        setQualityScale(qualityScale);
       }
       const grassGeo=new THREE.BufferGeometry();grassGeo.setAttribute('position',new THREE.Float32BufferAttribute(grassPositions,3));grassGeo.setAttribute('color',new THREE.Float32BufferAttribute(grassColors,3));grassGeo.computeVertexNormals();
-      const grass=new THREE.Mesh(grassGeo,new THREE.MeshStandardMaterial({color:'#c5c79d',roughness:.97,side:THREE.DoubleSide,vertexColors:true}));grass.castShadow=true;grass.receiveShadow=true;scene.add(grass);
-      flushFoliage();
+      const grass=new THREE.Mesh(grassGeo,new THREE.MeshStandardMaterial({color:'#c5c79d',roughness:.97,side:THREE.DoubleSide,vertexColors:true}));grass.name='coastal-grass';grass.receiveShadow=true;scene.add(grass);
+      sampleFoliageColors();
       // A second vegetation scale frames the house like the reference: crooked,
       // wind-shaped evergreen crowns over a broadleaf understory. Its private
       // seed and separate batches leave every existing rock, grass and planter
@@ -510,11 +545,9 @@
         // opaque canopy balls. The raised midrib catches small dusk highlights.
         const broadLeaf=new THREE.BufferGeometry();
         broadLeaf.setAttribute('position',new THREE.Float32BufferAttribute([
-          0,0,0,-.20,.15,.013,-.34,.38,.026,-.29,.68,.038,-.15,.89,.045,
-          0,1,.051,.15,.89,.045,.29,.68,.038,.34,.38,.026,.20,.15,.013,
-          0,.25,.065,0,.56,.102,0,.81,.088
+          0,0,0,-.37,.38,.026,-.32,.68,.038,0,1,.051,.32,.68,.038,.37,.38,.026,0,.54,.102
         ],3));
-        broadLeaf.setIndex([0,1,10,0,10,9,1,2,10,2,11,10,2,3,11,3,4,12,3,12,11,4,5,12,5,6,12,6,7,12,7,11,12,7,8,11,8,10,11,8,9,10]);
+        broadLeaf.setIndex([6,0,1,6,1,2,6,2,3,6,3,4,6,4,5,6,5,0]);
         broadLeaf.computeVertexNormals();
         const leafSurface=new THREE.MeshStandardMaterial({color:'#d6dfb7',roughness:.79,metalness:0,side:THREE.DoubleSide});
         // Fine local vein/cup variation is deliberately weak: foliage should
@@ -586,7 +619,7 @@
             }
           }
           counts[small?'understory':'trees']++;
-          plantLayers.push({kind:small?'understory':'tree',root:base.toArray(),height,spread,firstLeaf,leaves:leaves.length-firstLeaf,branches:branches.length-firstBranch});
+          plantLayers.push({kind:small?'understory':'tree',root:base.toArray(),height,spread,firstSourceLeaf:firstLeaf,leaves:leaves.length-firstLeaf,branches:branches.length-firstBranch});
         }
         // The tall crowns remain landward of the house and do not occupy the
         // deck, the glass-side entry, or the open horizon beyond the tea table.
@@ -615,9 +648,10 @@
           counts.ferns++;
         }
         const transform=new THREE.Object3D(),color=new THREE.Color(),bounds=new THREE.Box3(),point=new THREE.Vector3();let exclusionIntrusions=0;
-        function finishBatch(geometry,material,items,name,place){
+        function finishBatch(geometry,material,items,name,place,order){
           const batch=new THREE.InstancedMesh(geometry,material,items.length);batch.name=name;
-          items.forEach((p,i)=>{
+          for(let i=0;i<items.length;i++){
+            const p=items[order?order[i]:i];
             place(p);transform.updateMatrix();batch.setMatrixAt(i,transform.matrix);
             if(p.hue!==undefined){color.setHSL(p.hue,p.saturation,p.lightness);batch.setColorAt(i,color);}
             const vertices=geometry.attributes.position;
@@ -625,15 +659,17 @@
               point.fromBufferAttribute(vertices,v).applyMatrix4(transform.matrix);bounds.expandByPoint(point);
               if(!safe(point.x,point.z,.35))exclusionIntrusions++;
             }
-          });
+          }
           batch.castShadow=true;batch.receiveShadow=true;batch.computeBoundingSphere();canopy.add(batch);
+          return batch;
         }
         finishBatch(bgeo,bark,branches,'wind-shaped-evergreen-branches',p=>{
           transform.position.copy(p.mid);transform.quaternion.setFromUnitVectors(up,p.direction);transform.scale.set(p.radius,p.length,p.radius);
         });
-        finishBatch(broadLeaf,leafSurface,leaves,'layered-evergreen-leaves',p=>{
+        canopyLeaves=finishBatch(broadLeaf,leafSurface,leaves,'layered-evergreen-leaves',p=>{
           transform.position.copy(p.position);transform.quaternion.setFromUnitVectors(up,p.direction);transform.rotateY(p.roll);transform.scale.set(p.length*p.width,p.length,p.length);
-        });
+        },foliageOrder(leaves.length));
+        canopyLeaves.castShadow=false;
         canopy.userData={...counts,branches:branches.length,leaves:leaves.length,drawCalls:2,triangles:branches.length*bgeo.index.count/3+leaves.length*broadLeaf.index.count/3,
           bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()},exclusionPadding:.35,exclusionIntrusions,plantLayers};
         scene.userData.coastalVegetation=canopy.userData;
@@ -790,9 +826,9 @@
       }
       addShoreDetails();
       function addPlanterFoliage(x,y,z,size=1){
-        shrub(x,y,z,size*1.12,36);flushFoliage();
+        shrub(x,y,z,size*1.12,36);sampleFoliageColors();
       }
-      return {foamRocks,shoreField,shoreEdge,landHeight,addPlanterFoliage};
+      return {shoreField,shoreEdge,landHeight,addPlanterFoliage,flushFoliage,setQualityScale};
     }
   };
 })();

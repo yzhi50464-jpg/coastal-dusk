@@ -32,7 +32,6 @@
       ripples.generateMipmaps = true; ripples.anisotropy = 8; ripples.needsUpdate = true;
       const uniforms = {
         uTime: timeUniform, uNight: nightUniform,uSkyTexture:{value:skyTexture}, uWind: { value: wind }, uRipples: { value: ripples },
-        uRocks: { value: Array.from({ length: 32 }, () => new THREE.Vector4(9000, 9000, 1, 0)) },
         uShoreMap:{value:null},uShoreBounds:{value:new THREE.Vector4(-44,-85,1/70,1/130)}
       };
       const waveGLSL = `
@@ -40,11 +39,13 @@
         vec3 coastalWave(vec2 p,float t,float wind,float footprint){
           vec3 w=vec3(0.);float amplitude=.18;
           for(int i=0;i<10;i++){
-            float f=float(i),angle=i<3?-.12+f*.28:f*2.399963+.31;
+            float f=float(i),k=.48*pow(1.68,f);
+            float fk=footprint*k*k;
+            if(fk>=25.)break;
+            float angle=i<3?-.12+f*.28:f*2.399963+.31;
             vec2 direction=vec2(cos(angle),sin(angle));
-            float k=.48*pow(1.68,f);
             float phase=dot(direction,p)*k+t*sqrt(k*9.81)*.36+f*8.57;
-            float fade=1./(1.+footprint*k*k);
+            float fade=(1.-smoothstep(20.,25.,fk))/(1.+fk);
             vec2 packetDirection=vec2(cos(f*.71+.61),sin(f*.71+.61))*(.038+f*.004);
             float packetPhase=dot(p,packetDirection)-t*(.07+f*.003)+f*1.4;
             float packet=.70+.30*sin(packetPhase);
@@ -75,7 +76,6 @@
           uniform sampler2D uRipples;
           uniform sampler2D uShoreMap;
           uniform vec4 uShoreBounds;
-          uniform vec4 uRocks[32];
           varying vec3 vSeaWorld;
           ${skyGLSL}
           ${waveGLSL}

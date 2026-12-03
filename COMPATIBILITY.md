@@ -1,4 +1,18 @@
-# Local verification — 2026-10-24
+# Local verification — 2026-12-03
+
+Chrome 158.0.8127.89 on Windows with Intel UHD Graphics rendered all five presets and switched among high, balanced and low. These are renderer counts at 960 × 640, DPR 1, in the terrace preset after shadows and reflections settled.
+
+| Quality | Triangles before | Triangles after | Draw calls before / after |
+| --- | ---: | ---: | ---: |
+| High | 5,830,936 | 5,491,793 | 219 / 269 |
+| Balanced | 5,830,936 | 4,750,523 | 219 / 269 |
+| Low | 5,830,922 | 4,132,779 | 212 / 262 |
+
+The updated scene includes the inland trail and headland village. Room, building and terrace batches now use separate bounds for culling, with 16-bit indices. The main sea mesh still uses 32-bit indices where supported. Chrome's WebGL 1 path was tested with the 32-bit extension disabled and rendered without indexed buffers of that type.
+
+With the offline HTML opened directly from disk, dusk updates triggered zero reflection captures while dragging and one after release. The test also checked indoor movement and camera reset, surf audio parameter changes, the roof cutaway, and zero remote requests or GL errors. These triangle counts measure submitted work. Frame rates on other hardware were not measured.
+
+## Original v18 verification — 2026-10-24
 
 Tested with Chrome 155.0.8059.85 on this Windows computer, using an isolated headless browser and actual rendered framebuffers. Mobile dimensions and device-pixel ratios were emulated; these checks are not physical Android/iOS or Safari tests.
 

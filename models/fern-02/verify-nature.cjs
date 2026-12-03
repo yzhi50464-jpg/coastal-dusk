@@ -1,5 +1,5 @@
 /* CPU-only asset/API checks. TextureLoader is mocked; browser visual QA remains
- * separate. Actual source image dimensions are checked by Blender at export. */
+ * separate. Actual embedded image dimensions are checked by Blender at export. */
 const fs = require('fs'), path = require('path'), assert = require('assert'), crypto = require('crypto');
 const base = path.resolve(__dirname, '../..');
 const THREE = require(path.join(base, 'vendor/three.min.js'));
@@ -8,12 +8,20 @@ const source = fs.readFileSync(path.join(base, 'nature-assets.js'));
 assert.strictEqual(crypto.createHash('sha256').update(source).digest('hex'), build.generatedJavaScriptSHA256);
 global.window = {};
 require(path.join(base, 'nature-assets.js'));
+assert.strictEqual(source.length, build.generatedJavaScriptBytes);
+const runtimeTextures = [
+  ['diffuse', 'image/webp', 'processed/diffuse.webp'],
+  ['alpha', 'image/png', 'textures/fern_02_alpha_1k.png'],
+  ['normal', 'image/jpeg', 'processed/normal.jpg'],
+];
 let textureLoads = 0;
 class MockTextureLoader {
   load(uri, onLoad) {
-    assert(/^data:image\/(jpeg|png);base64,/.test(uri));
-    textureLoads++;
-    const texture = new THREE.Texture({width: 1024, height: 1024});
+    const [name, mime, filename] = runtimeTextures[textureLoads++];
+    const encoded = fs.readFileSync(path.join(__dirname, filename)).toString('base64');
+    assert(uri === `data:${mime};base64,${encoded}`, name + ' must match the runtime texture file');
+    const [width, height] = build.textureDimensions[name];
+    const texture = new THREE.Texture({width, height});
     queueMicrotask(() => onLoad(texture));
     return texture;
   }
@@ -26,8 +34,14 @@ class MockTextureLoader {
   const nature = await preparing, root = new THREE.Group();
   assert.strictEqual(textureLoads, 3);
   const bounds = [];
-  for (let variant = 0; variant < 4; variant++) {
+  const variants = ['fern_02_b', 'fern_02_c'];
+  assert.deepStrictEqual(build.variants.map(variant => variant.name), variants);
+  assert.deepStrictEqual(nature.stats.variants.map(variant => variant.name), variants);
+  assert.strictEqual(nature.stats.sharedGeometries, variants.length);
+  for (const [variant, name] of variants.entries()) {
     const mesh = nature.createFern(root, 0, 0, 0, 1, variant), geometry = mesh.geometry;
+    assert.strictEqual(geometry.name, name);
+    assert(geometry.index.array instanceof Uint16Array);
     for (const attribute of Object.values(geometry.attributes)) assert(Array.from(attribute.array).every(Number.isFinite));
     assert(Array.from(geometry.index.array).every(index => index >= 0 && index < geometry.attributes.position.count));
     assert.strictEqual(geometry.index.count / 3, build.variants[variant].triangles);
@@ -50,7 +64,8 @@ class MockTextureLoader {
   const world = new THREE.Box3().setFromObject(plantA);
   assert(Math.abs(world.min.y - 3) < 1e-6 && Math.abs(world.max.y - 3.55) < 1e-6);
   assert.throws(() => nature.createFern(root, 0, 0, 0, -1), RangeError);
-  assert(build.worstCaseThreePlantsTriangles < 20000);
-  assert(source.length < 3000000);
-  console.log(JSON.stringify({result: 'PASS_CPU_ONLY', imageDecode: 'Blender checked real source sizes; this API test mocks TextureLoader', bytes: source.length, sharedTextureLoads: textureLoads, worstCaseThreePlantsTriangles: build.worstCaseThreePlantsTriangles, bounds}, null, 2));
+  const exportedTriangles = build.variants.reduce((sum, variant) => sum + variant.triangles, 0);
+  assert.strictEqual(exportedTriangles, build.totalExportedTriangles);
+  assert(source.length < 900000);
+  console.log(JSON.stringify({result: 'PASS_CPU_ONLY', imageDecode: 'Blender checks embedded dimensions during export; this API test mocks TextureLoader', bytes: source.length, sharedTextureLoads: textureLoads, exportedTriangles, bounds}, null, 2));
 })().catch(error => {console.error(error); process.exitCode = 1;});

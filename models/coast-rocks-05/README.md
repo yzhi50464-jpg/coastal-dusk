@@ -7,7 +7,7 @@ External source: **Coast Rocks 05 by Rob Tuytel / Poly Haven**, licensed **CC0 1
 - CC0: https://creativecommons.org/publicdomain/zero/1.0/
 - Official file manifest: https://api.polyhaven.com/files/coast_rocks_05
 
-`original/` preserves the exact official glTF, BIN, diffuse, GL normal and ARM files. `sources.json` records URL, expected/actual MD5, SHA256 and byte count. The selected official glTF is the complete low marine-erosion formation; it is not a cropped image, a generic round rock or a runtime external model request.
+`original/` holds the official glTF, BIN, diffuse, GL normal and ARM files. The 22,102,224-byte `original/coast_rocks_05.bin` is ignored by Git. Restore it after cloning by running `download-assets.ps1` from the rebuild instructions below. The script treats `sources.json` as a fixed record and uses its URLs, SHA-256 hashes and byte counts to verify the original files. It reuses verified originals without network access and stops if a local file differs. Run `& .\download-assets.ps1 -VerifyOnly` to check the entire set without downloading anything.
 
 ## Conversion
 

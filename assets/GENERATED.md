@@ -1,6 +1,6 @@
 # Generated assets — v1
 
-Generated with the built-in image_gen tool, not CLI/API fallback. User authorized additional tools to prioritize reference fidelity on 2026-10-23. These assets augment an interactive 3D scene; they are not a screenshot replacing the scene. Original PNG files are retained; assets.js mechanically embeds their bytes for offline file:// use.
+Generated with the built-in image_gen tool, not CLI/API fallback. User authorized additional tools to prioritize reference fidelity on 2026-10-23. These assets augment an interactive 3D scene; they are not a screenshot replacing the scene. The original PNG files are retained. Run `python assets/build-assets.py` with Pillow (WebP support) to regenerate the embedded WebP textures in `assets.js` for offline `file://` use. The sky is encoded losslessly at 1774×887 to preserve its gradients. Rock and cedar use WebP quality 92 at their original 1254×1254. The embedded images carry no source metadata.
 
 ## dusk-sky-v1.png
 

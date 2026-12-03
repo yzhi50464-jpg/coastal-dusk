@@ -22,17 +22,14 @@ replaceTag(
 );
 
 const three = 'vendor/three.min.js';
-const modules = [
-  three, 'quality.js', 'assets.js', 'nature-assets.js', 'coast-assets.js',
-  'ocean.js', 'terrain.js', 'post.js', 'softgoods.js', 'interior.js', 'scene.js',
-];
-
-for (const file of modules) {
-  const license = file === three
-    ? '<!-- Three.js 0.160.1 · MIT License\n' + read('vendor/LICENSE') + '\n-->\n'
-    : '';
-  replaceTag('<script src="' + file + '"></script>', license + inlineScript(read(file)));
+const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc\s*=[^>]*>\s*<\/script>/gi)];
+for (const [tag] of scriptTags) {
+  const file = /^<script src="([\w-]+(?:\/[\w-]+)*(?:\.[\w-]+)*\.js)"><\/script>$/.exec(tag)?.[1];
+  if (!file) throw new Error('Expected a local classic script: ' + tag);
+  const notice = file === three ? 'Three.js 0.160.1\n' + read('vendor/LICENSE') : '';
+  replaceTag(tag, (notice ? '<!-- ' + notice + '\n-->\n' : '') + inlineScript(read(file)));
 }
+replaceTag('<!doctype html>', '<!doctype html>\n<!-- 暮岸原创代码\n' + read('LICENSE') + '\n-->');
 replaceTag('href="./index.html"', 'href="#"');
 
 const output = path.join(root, 'offline', '暮岸.html');

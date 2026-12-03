@@ -22,9 +22,12 @@
       balanced:{name:'均衡',ratio:1.35,pixels:1400000,shadow:1024,reflection:256,post:'balanced',aoSamples:8,samples:0},
       low:{name:'流畅',ratio:1,pixels:750000,shadow:1024,reflection:128,post:'off',aoSamples:0,samples:0}
     };
-    const coarse=matchMedia('(pointer:coarse)').matches,small=innerWidth<700;
     const memory=navigator.deviceMemory||8,cores=navigator.hardwareConcurrency||8;
-    let automaticLevel=(!webgl2||memory<=2)?'low':(coarse&&small||memory<=4||cores<=4||navigator.connection?.saveData)?'balanced':'high';
+    const inferAutoLevel=()=>{
+      if(!webgl2||memory<=2)return 'low';
+      return ((matchMedia('(pointer:coarse)').matches&&innerWidth<700)||memory<=4||cores<=4||navigator.connection?.saveData)?'balanced':'high';
+    };
+    let automaticLevel=inferAutoLevel();
     let mode='auto';try{mode=new URLSearchParams(location.search).get('quality')||localStorage.getItem('coastal-quality')||'auto';}catch(error){}
     if(!['auto','high','balanced','low'].includes(mode))mode='auto';
     let level=mode==='auto'?automaticLevel:mode,callback=()=>{},suspended=false;
@@ -35,7 +38,7 @@
     function change(next){if(next===level)return;level=next;lastChange=performance.now();reset();callback(current());}
     const api={capabilities,current,pixelRatio,
       onChange(fn){callback=fn;},
-      setMode(next){if(!['auto','high','balanced','low'].includes(next))return;mode=next;if(mode==='auto')automaticLevel=(!webgl2||memory<=2)?'low':(coarse&&small||memory<=4||cores<=4)?'balanced':'high';try{localStorage.setItem('coastal-quality',mode);}catch(error){}const nextLevel=mode==='auto'?automaticLevel:mode;if(level===nextLevel){reset();callback(current());}else change(nextLevel);},
+      setMode(next){if(!['auto','high','balanced','low'].includes(next))return;mode=next;if(mode==='auto')automaticLevel=inferAutoLevel();try{localStorage.setItem('coastal-quality',mode);}catch(error){}const nextLevel=mode==='auto'?automaticLevel:mode;if(level===nextLevel){reset();callback(current());}else change(nextLevel);},
       suspend(value){suspended=value;reset();},
       sample(ms){if(mode!=='auto'||suspended||document.hidden)return;const now=performance.now();if(now-lastChange<8000)return;frames++;total+=Math.min(ms,500);if(now-windowStart<4000||frames<8)return;lastMean=total/frames;reset();if(level==='high'&&lastMean>42){automaticLevel='balanced';change(automaticLevel);}else if(level==='balanced'&&lastMean>65){automaticLevel='low';change(automaticLevel);}else if(now-lastChange>30000&&lastMean<21&&level!=='high'){automaticLevel=level==='low'?'balanced':'high';change(automaticLevel);}},
       stats(){const p=current();return {mode,level,name:p.name,pixelRatio:renderer.getPixelRatio(),pixelBudget:p.pixels,post:p.post,meanFrameMs:lastMean,capabilities:{...capabilities}};}
