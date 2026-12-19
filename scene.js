@@ -2,6 +2,12 @@
 (async () => {
   'use strict';
   const $ = id => document.getElementById(id);
+  // Give the loading cover a paint opportunity between the CPU and GPU phases.
+  async function stage(label) {
+    $('loading-stage').textContent=label;
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  }
+  await stage('正在准备海湾');
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
@@ -20,6 +26,8 @@
   renderer.info.autoReset=false;
   $('world').appendChild(renderer.domElement);
   const scene = new THREE.Scene();
+  const seaMist = new THREE.Color('#645979'), nightMist = new THREE.Color('#162336');
+  scene.fog = new THREE.FogExp2(seaMist,.00285);
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .10, 2800);
   const clock = new THREE.Clock();
   // First layout seed after the two original hand-painted timber canvases.
@@ -49,7 +57,7 @@
         pixels.data[i + 1] = 57 + n * 63 + vein + moss * .55;
         pixels.data[i + 2] = 57 + n * 59 + vein - moss * .1;
       } else {
-        const weave = (col % 2 === 0 ? -6.5 : 0) + (row % 2 === 0 ? -5 : 0) + n * 20;
+        const weave = (col % 2 === 0 ? -10 : 0) + (row % 2 === 0 ? -9 : 0) + n * 27 + (hash2(col>>1,row)-.5)*18;
         pixels.data[i] = 192 + weave;
         pixels.data[i + 1] = 177 + weave;
         pixels.data[i + 2] = 150 + weave;
@@ -79,16 +87,44 @@
   deckMap.center.set(.5, .5);
   materials.rockAsset = rockAsset;
   const stoneMap=surfaceTexture('stone'),fabricMap=surfaceTexture('linen');fabricMap.repeat.set(3,3);
-  materials.wood = makeMaterial('#dfc4a2', .74, { map: woodMap, bumpMap: woodMap, bumpScale: .008 });
-  materials.darkWood = makeMaterial('#a48b6b', .77, { map: woodMap, bumpMap: woodMap, bumpScale: .009 });
-  materials.deck = makeMaterial('#d5b18b', .76, { map: deckMap, bumpMap: deckMap, bumpScale: .006 });
-  materials.trim = makeMaterial('#876a4e', .74, { map: woodMap });
-  materials.metal = makeMaterial('#302d25', .38, { metalness: .75 });
-  materials.cushion = makeMaterial('#fff4df', .96,{map:fabricMap,bumpMap:fabricMap,bumpScale:.016});
-  materials.wicker = makeMaterial('#977d55', .88,{map:woodMap,bumpMap:woodMap,bumpScale:.006});
-  materials.roof = makeMaterial('#27343c', .78, { metalness: .12 });
-  materials.ceramic = makeMaterial('#292e28', .43,{metalness:.45,bumpMap:fabricMap,bumpScale:.006});
-  materials.cream = makeMaterial('#ece0c4', .32);
+  // Red stores pore relief, green the dry/satin variation. Keep knots and
+  // stains in the albedo without turning every dark stain into a deep pit.
+  function timberSurface(source){
+    const size=1024,mask=size-1;
+    const c=document.createElement('canvas');c.width=c.height=size;
+    const g=c.getContext('2d');
+    g.drawImage(source.image,0,0,size,size);
+    const pixels=g.getImageData(0,0,size,size),rgba=pixels.data;
+    const value=new Float32Array(size*size);
+    for(let i=0;i<value.length;i++)value[i]=rgba[i*4]*.34+rgba[i*4+1]*.56+rgba[i*4+2]*.10;
+    let s=21891;
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const i=y*size+x,lightness=value[i];
+      const local=.25*(value[y*size+((x-4)&mask)]+value[y*size+((x+4)&mask)]
+        +value[((y-9)&mask)*size+x]+value[((y+9)&mask)*size+x]);
+      s=(1664525*s+1013904223)>>>0;
+      const pore=lightness-local, fibre=(s/4294967296-.5)*11;
+      rgba[i*4]=120+.20*(lightness-96)+1.1*pore+fibre;
+      rgba[i*4+1]=208-.40*(lightness-100)-.66*pore-fibre;
+    }
+    g.putImageData(pixels,0,0);
+    const surface=new THREE.CanvasTexture(c);
+    surface.name='Cedar pores and satin finish';surface.colorSpace=THREE.NoColorSpace;
+    surface.wrapS=surface.wrapT=THREE.RepeatWrapping;surface.anisotropy=source.anisotropy;
+    return surface;
+  }
+  const grain=timberSurface(woodMap);
+  const timberProperties={map:woodMap,bumpMap:grain,roughnessMap:grain,envMapIntensity:.57};
+  materials.wood = makeMaterial('#e1caaa', .71, { ...timberProperties, bumpScale:.0038 });
+  materials.darkWood = makeMaterial('#a88f79', .79, { ...timberProperties, bumpScale:.005 });
+  materials.deck = makeMaterial('#d5b18b', .64, { ...timberProperties, map:deckMap, bumpScale:.0042 });
+  materials.trim = makeMaterial('#896f58', .77, { ...timberProperties, bumpScale:.003 });
+  materials.metal = makeMaterial('#55432e', .34, { metalness:.78,envMapIntensity:.82 });
+  materials.cushion = makeMaterial('#fff8ef', .93,{map:fabricMap,bumpMap:fabricMap,bumpScale:.008});
+  materials.wicker = makeMaterial('#b69a74', .80,{...timberProperties,bumpScale:.002});
+  materials.roof = makeMaterial('#313942', .71, { roughnessMap:grain,metalness:.04 });
+  materials.ceramic = makeMaterial('#172b2c', .4,{metalness:.02,envMapIntensity:.49,bumpMap:stoneMap,bumpScale:.0045});
+  materials.cream = makeMaterial('#f1e6ce', .25,{envMapIntensity:.69});
   materials.leaf = makeMaterial('#344638', .95);
   materials.leafLight = makeMaterial('#617050', .96);
   materials.rock = makeMaterial('#c1bab1', .92, {map:stoneMap,bumpMap:stoneMap,bumpScale:.21});
@@ -126,24 +162,29 @@
     const timberMap=mat.map===woodMap||mat.map===deckMap,uv=g.attributes.uv;
     const sizes=[w,h,d],grainAxis=sizes.indexOf(Math.max(...sizes));
     const offsetU=hash2(x*4.3+z*.7,y+3.1),offsetV=hash2(z*5.1+x*.9,y+7.6);
+    const face=new THREE.Vector3(),v=new THREE.Vector3(),core=new THREE.Vector3(),normal=new THREE.Vector3();
+    const radius=Math.min(r,Math.min(w,h,d)*.475);
     for(let i=0;i<p.count;i++){
-      const v=new THREE.Vector3().fromBufferAttribute(p,i);
-      if(timberMap){
-        // Meter-based UVs follow each member's length, including horizontal
-        // beams. Stable offsets avoid repeating the same knots on every plank.
-        const face=[Math.abs(n.getX(i)),Math.abs(n.getY(i)),Math.abs(n.getZ(i))];
-        const faceAxis=face.indexOf(Math.max(...face));
-        const across=faceAxis===grainAxis?(grainAxis+1)%3:[0,1,2].find(axis=>axis!==grainAxis&&axis!==faceAxis);
-        const along=faceAxis===grainAxis?(grainAxis+2)%3:grainAxis;
-        uv.setXY(i,v.getComponent(across)/1.3+offsetU,v.getComponent(along)/2.5+offsetV);
-      }
+      v.fromBufferAttribute(p,i);
+      face.fromBufferAttribute(n,i);
       for(let axis=0;axis<3;axis++){
-        const half=[w,h,d][axis]/2,rr=Math.min(r,half*.95),q=Math.round((v.getComponent(axis)/[w,h,d][axis]+.5)*5);
-        v.setComponent(axis,[-half,-half+rr*.3,-half+rr,half-rr,half-rr*.3,half][q]);
+        const half=sizes[axis]/2,q=Math.round((v.getComponent(axis)/sizes[axis]+.5)*5);
+        v.setComponent(axis,[-half,-half+radius*.3,-half+radius,half-radius,half-radius*.3,half][q]);
       }
-      const core=new THREE.Vector3(clamp(v.x,-w/2+r,w/2-r),clamp(v.y,-h/2+r,h/2-r),clamp(v.z,-d/2+r,d/2-r)),normal=v.clone().sub(core).normalize();
-      v.copy(core).addScaledVector(normal,r);p.setXYZ(i,v.x,v.y,v.z);n.setXYZ(i,normal.x,normal.y,normal.z);
-    }const m=mesh(g,mat,parent,x,y,z);m.castShadow=true;m.receiveShadow=true;return m;
+      core.set(clamp(v.x,-w/2+radius,w/2-radius),clamp(v.y,-h/2+radius,h/2-radius),clamp(v.z,-d/2+radius,d/2-radius));
+      normal.copy(v).sub(core).normalize();
+      v.copy(core).addScaledVector(normal,radius);
+      p.setXYZ(i,v.x,v.y,v.z);n.setXYZ(i,normal.x,normal.y,normal.z);
+      if(timberMap){
+        // Project the finished bevel. Using the unrounded grid would stretch
+        // the middle 20% of the grain across almost the whole length.
+        const faceAxis=face.x?0:face.y?1:2;
+        const across=faceAxis===grainAxis?(grainAxis+1)%3:3-grainAxis-faceAxis;
+        const along=faceAxis===grainAxis?(grainAxis+2)%3:grainAxis;
+        uv.setXY(i,v.getComponent(across)/1.42+offsetU,v.getComponent(along)/2.9+offsetV);
+      }
+    }
+    const m=mesh(g,mat,parent,x,y,z);m.castShadow=true;m.receiveShadow=true;return m;
   }
   function puffy(w,h,d,mat,parent,x,y,z){
     const g=new THREE.SphereGeometry(1,36,24),p=g.attributes.position;
@@ -160,7 +201,6 @@
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());return m;
   }
 
-  materials.wood.bumpScale=.012;materials.darkWood.bumpScale=.014;materials.deck.bumpScale=.009;
   const geometry = { mesh, box, sphere, cylinder, rod, tube, rounded, puffy, timber, timberBrace };
   const hdr = quality.capabilities.hdr;
   const sky = CoastalSky.create({ THREE, scene, renderer, hdr, dusk: state.dusk, skyAsset, rr });
@@ -171,13 +211,17 @@
   // The sea, geology and fine coastal vegetation are independent procedural systems.
   const ocean=CoastalOcean.create({THREE,scene,timeUniform:atmosphereUniforms.uTime,nightUniform:atmosphereUniforms.uNight,wind:state.wind,skyGLSL,skyTexture:skyAsset});
   const water=ocean.mesh,waterUniforms=ocean.uniforms;
+  await stage('正在铺设海岸与林径');
   const terrain=CoastalTerrain.create({THREE,scene,rand,rr,noise2,materials,reef});
-  const {shoreEdge,landHeight}=terrain;
+  const {shoreEdge,landHeight,groundY,walk}=terrain;
 
   waterUniforms.uShoreMap.value=terrain.shoreField.texture;
+  waterUniforms.uInlet.value.copy(terrain.inlet);
   waterUniforms.uShoreBounds.value.copy(terrain.shoreField.bounds);
   // Layered, forested headlands rise continuously from a winding coast.
-  function headland(cx,cz,width,depth,height){
+  function headland(cx,cz,width,depth,height,region='island'){
+    const distant=region==='mountains',foothills=region==='village';
+    const forestRidge=distant||foothills;
     const front=x=>cz+depth*.5+Math.sin(x*.018)*depth*.10+
       Math.sin(x*.069+1.8)*depth*.045+Math.sin(x*.153)*depth*.018;
     const elevation=(x,z)=>{
@@ -185,23 +229,35 @@
       const ridge=Math.pow(Math.sin(Math.PI*t),.62),envelope=Math.pow(Math.sin(nx*Math.PI),cz>-250&&width>100?.72:.92);
       const spurs=.49+.36*noise2(x*.036,z*.043)+.15*noise2(x*.11,z*.13);
       const shoulders=.78+.14*Math.sin(nx*12+.8)+.08*Math.sin(nx*29+1.6)+.035*Math.sin(nx*73);
-      return envelope*height*ridge*spurs*shoulders;
+      const base=envelope*height*ridge*spurs*shoulders;
+      if(distant) {
+        const inland=THREE.MathUtils.smoothstep(-x,30,170);
+        const crags=.72+.29*noise2(x*.017+8,z*.023)+.14*noise2(x*.059,z*.071);
+        return base+inland*envelope*ridge*crags*(44+12*Math.cos(x*.036)+8*(noise2(x*.19,z*.16)-.5)+3.5*(noise2(x*.32,z*.41)-.5));
+      }
+      if(foothills) {
+        const rock=noise2(.159*x,.146*z)-.5;
+        return base+ridge*envelope*THREE.MathUtils.smoothstep(-x,4,75)*(rock*3.6+(noise2(.38*x,z*.24)-.5)*1.2);
+      }
+      return base;
     };
-    const geo=new THREE.PlaneGeometry(1,1,360,64);geo.rotateX(-Math.PI/2);const p=geo.attributes.position,colors=[];
+    const geo=new THREE.PlaneGeometry(1,1,distant?560:foothills?360:84,forestRidge?64:24);geo.rotateX(-Math.PI/2);const p=geo.attributes.position,colors=[];
     for(let i=0;i<p.count;i++){const x=cx+p.getX(i)*width,t=.5-p.getZ(i),z=front(x)-t*depth,y=elevation(x,z)-.18;p.setXYZ(i,x,y,z);const n=noise2(x*.13,z*.15)*.65+noise2(x*.61,z*.61)*.35,c=new THREE.Color().setHSL(.28+n*.06,.20,.12+n*.11);colors.push(c.r,c.g,c.b);}
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
     const hillMaterial=makeMaterial(cz<-250?'#a9b8c8':'#8b969b',.96,{vertexColors:true,emissive:cz<-250?'#435767':'#40535a',emissiveIntensity:cz<-250?.24:.025});
     hillMaterial.onBeforeCompile=shader=>{
       shader.uniforms.uCoastNight=atmosphereUniforms.uNight;
-      shader.vertexShader='varying vec3 hillNormal;\n'+shader.vertexShader;
-      shader.vertexShader=shader.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nhillNormal=normal;');
-      shader.fragmentShader='varying vec3 hillNormal;uniform float uCoastNight;\n'+shader.fragmentShader;
+      shader.vertexShader='varying vec3 hillNormal; varying vec3 ridgePoint;\n'+shader.vertexShader;
+      shader.vertexShader=shader.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nhillNormal=normal; ridgePoint=position;');
+      shader.fragmentShader='varying vec3 hillNormal;varying vec3 ridgePoint;uniform float uCoastNight;\n'+shader.fragmentShader;
       shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         // Diffuse sky fill retains forest colors and shaded spurs at dusk.
         float skyFill=.09+.18*max(0.,dot(normalize(hillNormal),normalize(vec3(-.5,.6,.4))));
         totalEmissiveRadiance+=diffuseColor.rgb*skyFill*(1.-uCoastNight*.85);`);
+      if(forestRidge)CoastalHillside.shadeRock(shader,rockAsset);
     };
-    hillMaterial.customProgramCacheKey=()=> 'coastal-forest-spurs-5';
+    hillMaterial.customProgramCacheKey=()=>forestRidge?'coastal-forest-twilight':'coastal-forest-spurs-5';
+    if(forestRidge)CoastalHillside.tintRidge({THREE,geo,noise2,distant});
     const land=mesh(geo,hillMaterial,scene);land.name='Forested headland';land.userData.coast={center:[cx,cz],width,depth,height};
     if(cz>-250&&width>100){
       // Only a distant canopy contour: one small batch, no individual leaf cards
@@ -226,55 +282,36 @@
       forest.castShadow=false;forest.receiveShadow=false;forest.computeBoundingSphere();scene.add(forest);
       scene.userData.headlandForest={crowns:crowns.length,triangles:crowns.length*20,drawCalls:1};
     }
-    return elevation;
+    return {elevation,front};
   }
-  const coastHeight=headland(-150,-180,360,120,65);headland(-310,-340,740,120,54);headland(600,-330,65,35,5);headland(950,-420,80,45,6);
-  const villageGlow=new THREE.MeshBasicMaterial({color:'#eab369',toneMapped:false});villageGlow.color.multiplyScalar(1.3);
-  const villageWalls=['#b0aba0','#8f9da0'].map(c=>makeMaterial(c,.95,{emissive:'#3c4650',emissiveIntensity:.17}));
-  const villageRoof=makeMaterial('#48535e',.9,{emissive:'#3c4650',emissiveIntensity:.08});
-  const villageShape=new THREE.Shape();villageShape.moveTo(-.5,0);villageShape.lineTo(.5,0);villageShape.lineTo(0,.35);villageShape.closePath();
-  const villageRoofGeo=new THREE.ExtrudeGeometry(villageShape,{depth:1,bevelEnabled:false});villageRoofGeo.translate(0,0,-.5);
-  for(let i=0;i<60;i++){
-    const x=rr(-110,20),z=-151+rr(-14,9),ground=coastHeight(x,z)-.18;
-    if(i%3===0){
-      const w=rr(1.4,2.6),h=rr(.9,1.7),d=rr(1.2,1.8);
-      box(w,h,d,villageWalls[i%2],scene,x,ground+h/2,z,false);
-      mesh(villageRoofGeo,villageRoof,scene,x,ground+h,z).scale.set(w+.18,1,d+.18);
-      for(const side of[-1,1]){
-        const xx=x+side*w*.24,y=ground+h*.58,zz=z+d/2+.012;
-        box(.19,.22,.025,villageGlow,scene,xx,y,zz,false);halo(scene,xx,y,zz,.42,.16);
-      }
-    }else{
-      box(.09,.10,.08,villageGlow,scene,x,ground+.16,z,false);halo(scene,x,ground+.16,z,.32,.16);
-    }
-  }
-  for(const x of [560,612,930,980]){halo(scene,x,1,-380,1.8,.6);box(.32,.2,.2,materials.glow,scene,x,1,-380,false);}
-  CoastalHeadland.detail({ THREE, scene, coastHeight, nightUniform: atmosphereUniforms.uNight });
+  const {elevation:coastHeight,front:coastFront}=headland(-150,-180,360,120,65,'village');
+  headland(-279,-340,830,130,61,'mountains');
+  // Interrupted silhouettes leave a channel of open water under the sunset.
+  headland(227,-437,117,65,17);headland(314,-495,72,40,9);
+  headland(403,-333,152,72,21);headland(487,-302,110,70,15);
+  headland(480,-209,168,100,36);headland(367,-67,135,88,28);
+  // Keep the existing timber and foliage pattern independent of the removed village.
+  for(let i=0;i<180;i++)rand();
+  const village=CoastalHeadland.detail({ THREE, scene, coastHeight, nightUniform: atmosphereUniforms.uNight, beacon: waterUniforms.uBeacon.value, quay: waterUniforms.uQuay.value, halo });
 
-  const { cabin, deckY } = CoastalTerrace.createPlatform({ THREE, scene, materials, geometry, rr });
+  await stage('正在布置木屋');
+  const { cabin, deckY, plankMats } = CoastalTerrace.createPlatform({ THREE, scene, materials, geometry, rr });
   const { house, roofPivot, ceiling, pendant, interior, glazing } = CoastalCabin.create({
-    THREE, scene, cabin, deckY, renderer, hdr, reflectionSize: quality.current().reflection,
+    THREE, scene, cabin, deckY, walk, renderer, hdr, reflectionSize: quality.current().reflection,
     state, nightUniform: atmosphereUniforms.uNight, materials, makeMaterial, geometry, lighting,
     nature, fabricMap, stoneMap, hash2, clamp, rr, rand
   });
   const { steam } = CoastalTerrace.decorate({
-    THREE, scene, cabin, deckY, materials, makeMaterial, geometry, lighting, terrain, landHeight, rr
+    THREE, scene, cabin, deckY, plankMats, materials, makeMaterial, geometry, lighting, terrain, landHeight, rr,
+    pillowGeometry:interior.pillowGeometry
   });
+  const stringLights=cabin.getObjectByName('Canopy and lights');
   terrain.flushFoliage();
-  CoastalBackshore.create({ THREE, scene, landHeight, shoreEdge });
+  const {cedars}=CoastalBackshore.create({ THREE, scene, landHeight, groundY, walk, materials });
+  const updatePines=CoastalHillside.plant({THREE, scene, groundY, shoreEdge, walk, cedars, night:atmosphereUniforms.uNight, noise2, coastHeight, coastFront,village,rock:rockAsset});
+  CoastalGarden.create({ THREE, scene, groundY, walk, cedars, plantingHeight:terrain.plantingHeight, geometry, materials, lighting, makeMaterial });
 
-  function rebuildEnvironment() {
-    sky.rebuildEnvironment();
-    glazing.invalidate();
-  }
-
-  // Two distant birds, a quiet moving detail on the horizon.
-  const birds=[];
-  for(let i=0;i<4;i++){
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([-1,0,0,-.45,.15,0,0,0,0,.45,.15,0,1,0,0],3));
-    const b=new THREE.Line(g,new THREE.LineBasicMaterial({color:'#354256'}));b.position.set(15+i*8,17+i*1.5,-90-i*17);b.scale.setScalar(.65);scene.add(b);birds.push(b);
-  }
-
+  const harbour=CoastalHarbour.create({ THREE, scene, geometry, lighting, water:waterUniforms });
   // Separate roof batches preserve real cutaway visibility after world-space merging.
   const cutawayGeometry=new THREE.Group();cutawayGeometry.name='Cutaway roof batches';scene.add(cutawayGeometry);
   // A batch uses world coordinates. Keep furniture, architecture and the roof
@@ -353,6 +390,7 @@
     }
   }
   batchStaticMeshes();
+  const syncLamps=CoastalLighting.compactLampLoop(THREE,scene,renderer);
   // WebGL 1 implementations without 32-bit element indices can still draw the
   // original geometry by expanding only those indexed buffers that need it.
   if(!quality.capabilities.uintIndices){const expanded=new Map();scene.traverse(o=>{if(!o.isMesh||!(o.geometry.index?.array instanceof Uint32Array))return;const original=o.geometry;if(!expanded.has(original))expanded.set(original,original.toNonIndexed());o.geometry=expanded.get(original);});for(const original of expanded.keys())original.dispose();}
@@ -363,11 +401,12 @@
   const post = CoastalPost.create({THREE, renderer, scene, camera, quality});
   const canvas = renderer.domElement;
   const controls = CoastalControls.create({
-    THREE, renderer, camera, state, house, landHeight, layout: interior.group.userData.layout,
+    THREE, renderer, camera, state, house, terrain, landHeight, layout: interior.group.userData.layout,
     audio: CoastalAudio.create(),
     onViewChange(name) {
       const visible = name !== 'plan';
-      roofPivot.visible = ceiling.visible = pendant.visible = cutawayGeometry.visible = visible;
+      if (roofPivot.visible === visible) return;
+      roofPivot.visible = ceiling.visible = pendant.visible = stringLights.visible = cutawayGeometry.visible = visible;
       renderer.shadowMap.needsUpdate = true;
       glazing.invalidate();
     },
@@ -379,13 +418,24 @@
       post.resize();
     }
   });
+  // The PMREM is a capture of the dusk sky. Fade its contribution as
+  // daylight leaves; don't redraw a cube for every notch of the time slider.
+  const skyResponse=new Map();
+  scene.traverse(o=>{
+    const m=o.material;
+    if(m?.isMeshStandardMaterial && !m.envMap)skyResponse.set(m,m.envMapIntensity);
+  });
+  let lastDusk;
   const {setView} = controls;
   const shadowLights=[];scene.traverse(o=>{if(o.isLight&&o.castShadow){o.userData.requestedShadow=true;o.userData.originalShadowSize=o.shadow.mapSize.x;shadowLights.push(o);}});
   function applyQuality(profile){
     renderer.setPixelRatio(quality.pixelRatio());renderer.setSize(innerWidth,innerHeight);post.setQuality(profile);
     for(const light of shadowLights){
-      light.castShadow=!(profile.level==='low'&&light.isPointLight);
-      const size=Math.min(light.userData.originalShadowSize,profile.shadow);
+      // Removing a point shadow would change NUM_POINT_LIGHT_SHADOWS
+      // and recompile every lit material at the first WebGL 2 quality switch.
+      const smallLamp=profile.level==='low' && light.isPointLight;
+      light.castShadow=!smallLamp || renderer.capabilities.isWebGL2;
+      const size=Math.min(light.userData.originalShadowSize,smallLamp?256:profile.shadow);
       if(light.shadow.mapSize.x!==size){light.shadow.map?.dispose();light.shadow.map=null;light.shadow.mapPass?.dispose();light.shadow.mapPass=null;light.shadow.mapSize.set(size,size);}
     }
     terrain.setQualityScale(profile.level === 'high' ? 1 : profile.level === 'balanced' ? .7 : .45);
@@ -396,28 +446,69 @@
   function updateQualityLabel(){const q=quality.stats();$('quality-value').textContent=(q.mode==='auto'?'自动 · ':'')+q.name;$('quality').value=q.mode;}
   quality.onChange(applyQuality);$('quality').onchange=e=>quality.setMode(e.target.value);applyQuality(quality.current());
   let contextLost=false;
-  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;quality.suspend(true);$('graphics-status').hidden=false;$('graphics-message').textContent='画面暂时中断，正在恢复…';});
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();contextLost=true;quality.suspend(true);
+    $('graphics-status').hidden=false;$('graphics-message').textContent='画面暂时中断，正在恢复…';
+    // Release while Three still owns the old resource records. Waiting until
+    // the next resize would delete stale handles on the restored context.
+    sky.releaseEnvironment();glazing.releaseTarget();post.releaseTargets();
+    for(const light of shadowLights)light.shadow.dispose();
+  });
   canvas.addEventListener('webglcontextrestored',()=>{
-    try{rebuildEnvironment();renderer.shadowMap.needsUpdate=true;applyQuality(quality.current());post.resize();contextLost=false;quality.suspend(false);clock.getDelta();$('graphics-status').hidden=true;}
-    catch(error){$('graphics-message').textContent='画面恢复失败，请重新载入。';}
+    try{
+      sky.rebuildEnvironment();
+      applyQuality(quality.current());
+      contextLost=false;quality.suspend(document.hidden);clock.getDelta();
+      $('graphics-status').hidden=true;
+    }catch(error){
+      console.error('Unable to restore the coastal scene',error);
+      $('graphics-message').textContent='画面恢复失败，请重新载入。';
+    }
   });
   document.addEventListener('visibilitychange',()=>{quality.suspend(document.hidden||contextLost);clock.getDelta();});
   let frames=0;
   function animate(){
     requestAnimationFrame(animate);const elapsed=Math.min(clock.getDelta(),1);if(contextLost||document.hidden)return;const dt=Math.min(elapsed,.06);if(!state.paused)state.time+=dt;
     const t=state.time;atmosphereUniforms.uTime.value=t;atmosphereUniforms.uNight.value=state.dusk;waterUniforms.uWind.value=state.wind;
-    hemi.intensity=.82-state.dusk*.50;sunset.intensity=.20*(1-state.dusk)+.035;coolFill.intensity=.36-state.dusk*.21;
-    starsMat.opacity=Math.max(0,(state.dusk-.25)*.9);renderer.toneMappingExposure=1.04+state.dusk*.1;
+    if(lastDusk!==state.dusk){
+      lastDusk=state.dusk;
+      scene.fog.color.lerpColors(seaMist,nightMist,state.dusk);
+      const skyEnergy=1-.83*THREE.MathUtils.smoothstep(state.dusk,.16,1);
+      for(const [m,intensity] of skyResponse)m.envMapIntensity=intensity*skyEnergy;
+    }
+    hemi.intensity=1.13-state.dusk*.85;
+    sunset.intensity=.76*(1-state.dusk)**1.45+.018;
+    coolFill.intensity=.40-state.dusk*.30;
+    starsMat.opacity=.075+state.dusk*.73;renderer.toneMappingExposure=1.085+state.dusk*.048;
     for(const {light,base} of warmLights)light.intensity=base*(1+state.dusk*.3)*(1+Math.sin(t*1.7+base)*.014);
-    steam.forEach(({sprite,phase})=>{const p=(t*.15+phase)%1;sprite.position.set(-.17+Math.sin(p*8+t*.2)*.08,1.92+p*.8,-.08+Math.cos(p*5)*.06);sprite.scale.set(.14+p*.25,.26+p*.35,1);sprite.material.opacity=Math.sin(p*Math.PI)*.075;});
-    birds.forEach((b,i)=>{b.position.x=15+i*8+Math.sin(t*.035+i)*13;b.position.y=17+i*1.5+Math.sin(t*.4+i)*.4;const pos=b.geometry.attributes.position;pos.setY(0,Math.sin(t*2.1+i)*.25);pos.setY(4,Math.sin(t*2.1+i)*.25);pos.needsUpdate=true;});
+    steam.forEach(({sprite,phase})=>{const p=(t*.15+phase)%1;sprite.position.set(-.17+Math.sin(p*8+t*.2)*.08,1.92+p*.8,-.08+Math.cos(p*5)*.06);sprite.scale.set(.14+p*.25,.26+p*.35,1);sprite.material.opacity=Math.sin(p*Math.PI)*.125;});
+    syncLamps?.();
+    harbour.update(t,state.wind,state.dusk);
+    interior.update(t);
     controls.update(elapsed);
+    terrain.updateFoliage(camera.position);
+    updatePines(camera.position);
     glazing.refresh();
     renderer.info.reset();
-    post.render();
+    post.render(state.view==='walk',elapsed);
     quality.sample(elapsed*1000);
-    if(++frames===3){$('loading').classList.add('done');setTimeout(()=>$('loading').remove(),1100);}
+    if(++frames===2){$('loading').classList.add('done');setTimeout(()=>$('loading').remove(),1100);}
   }
+  await stage('正在准备光影');
+  if(renderer.extensions.has('KHR_parallel_shader_compile')){
+    // Match the first cube capture and HDR passes, so all variants can link
+    // before the first draw asks the driver for their uniform locations.
+    const tone=renderer.toneMapping, output=renderer.outputColorSpace;
+    try{
+      renderer.toneMapping=THREE.NoToneMapping;
+      renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
+      await renderer.compileAsync(scene,camera);
+    } finally{
+      renderer.toneMapping=tone;
+      renderer.outputColorSpace=output;
+    }
+  }
+  await stage('正在点亮露台');
   // A small read-only diagnostic handle used for visual verification.
   window.coastalScene={renderer,scene,camera,state,setView,post,stats:()=>({drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,geometries:renderer.info.memory.geometries,glassCaptures:glazing.captures,contextLost,quality:quality.stats(),nature:nature.stats,reef:reef.stats,cutaway:!cutawayGeometry.visible,interior:interior.group.userData.layout,assets:{sky:[skyAsset.image.width,skyAsset.image.height],rock:[rockAsset.image.width,rockAsset.image.height],wood:[woodMap.image.width,woodMap.image.height]}})};
   setView('deck',true);

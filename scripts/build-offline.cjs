@@ -21,6 +21,12 @@ replaceTag(
   '<style>\n' + read('style.css') + '\n</style>',
 );
 
+for (const [attribute, orientation] of [['src', 'landscape'], ['srcset', 'portrait']]) {
+  const asset = 'assets/cover-' + orientation + '.jpg';
+  const bytes = fs.readFileSync(path.join(root, asset));
+  replaceTag(attribute + '="' + asset + '"', attribute + '="data:image/jpeg;base64,' + bytes.toString('base64') + '"');
+}
+
 const three = 'vendor/three.min.js';
 const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc\s*=[^>]*>\s*<\/script>/gi)];
 for (const [tag] of scriptTags) {

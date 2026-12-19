@@ -4,29 +4,64 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#152333">
-  <title>暮岸 · A quiet moment</title>
+  <title>暮岸 · 海湾入夜</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="world" aria-label="可拖动旋转的暮色海岸三维场景"></main>
-  <div id="loading"><span class="loading-mark">暮岸</span><span>正在等一阵海风</span><i></i></div>
-  <div class="vignette" aria-hidden="true"></div>
+  <div id="loading" role="status">
+    <picture>
+      <source media="(max-aspect-ratio: 89/100)" srcset="assets/cover-portrait.jpg">
+      <img src="assets/cover-landscape.jpg" alt="" fetchpriority="high">
+    </picture>
+    <span class="loading-mark">暮岸</span><i></i>
+    <span id="loading-stage">正在准备海湾</span>
+  </div>
+  <div class="vignette ui" aria-hidden="true"></div>
   <header class="ui header">
-    <a class="brand" href="./index.html" aria-label="暮岸首页"><span class="brand-mark">暮岸<span class="brand-dot">.</span></span><span class="brand-en">SLOW TIDES · QUIET NIGHTS</span></a>
-    <div class="top-actions"><span class="time"><i></i><span id="time-label">蓝调时刻 · 18:42</span></span><button id="sound" class="icon-button" aria-label="开启海浪声" title="开启海浪声"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path class="sound-off" d="m17 9 5 6m0-6-5 6"/><path class="sound-on" d="M17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button></div>
+    <a class="brand" href="./index.html" aria-label="暮岸首页">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 22a14 14 0 0 1 28 0M3 23q4-3 8.5 0t8.5 0 8.5 0 8.5 0M6 28q3-2 7 0t7 0 7 0 7 0M12 33q4-1.5 8 0t8 0"/><circle cx="23" cy="15" r="3" fill="currentColor" stroke="none"/></svg>
+      <span>暮岸</span>
+    </a>
+    <span class="time" id="time-label">蓝调时刻 · 18:42</span>
+    <div class="top-actions">
+      <button id="sound" class="icon-button" aria-label="开启海浪声" title="开启海浪声"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path class="sound-off" d="m17 9 5 6m0-6-5 6"/><path class="sound-on" d="M17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button>
+      <button id="settings" class="icon-button" title="氛围设置" aria-label="氛围设置" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button>
+      <button id="pause" class="icon-button" title="暂停画面（空格）" aria-label="暂停画面" aria-keyshortcuts="Space"><svg viewBox="0 0 24 24"><path id="pause-symbol" d="M9 6v12m6-12v12"/></svg></button>
+      <button id="fullscreen" class="icon-button" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg></button>
+    </div>
   </header>
-  <section class="ui caption"><div class="eyebrow"><span></span> A PLACE TO JUST BE</div><h1>把时间，<br>留给海。</h1><p>一壶热茶，两张藤椅。<br>在晚霞与海风之间，慢下来。</p></section>
   <aside class="ui atmosphere" id="atmosphere" hidden>
     <div class="panel-title">此刻的海岸 <button id="close-panel" aria-label="关闭氛围设置">×</button></div>
     <label for="dusk">天色 <span id="dusk-value">日暮</span></label><input id="dusk" type="range" min="0" max="1" step="0.01" value="0.16"><div class="range-ends"><span>余晖</span><span>入夜</span></div>
     <label for="waves">海风 <span id="waves-value">微风</span></label><input id="waves" type="range" min="0.25" max="1.6" step="0.01" value="0.85">
     <label for="quality">画质 <span id="quality-value">自动适配</span></label><select id="quality" aria-label="画面质量"><option value="auto">自动适配</option><option value="high">精细</option><option value="balanced">均衡</option><option value="low">流畅</option></select>
-    <p>灯火随夜色渐暖，海浪随风起伏。</p>
+    <p>按 1–7 切换机位，F 进入漫游。WASD 行走，Shift 快走，拖动环顾。R 复位，Esc 退出。双击画面或按 H 隐藏与恢复界面。</p>
   </aside>
-  <footer class="ui footer"><div class="location"><span class="coordinate">35° N &nbsp; / &nbsp; 139° E</span><span class="location-name">想象中的海岸 · 此刻无需抵达</span></div>
-    <nav class="controls" aria-label="场景控制"><div class="view-switch"><button id="view-wide" class="active" aria-pressed="true">海岸全景</button><button id="view-deck" aria-pressed="false">露台时光</button></div><span class="divider"></span><button id="settings" class="icon-button" title="氛围设置" aria-label="氛围设置" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button><button id="pause" class="icon-button" title="暂停画面（空格）" aria-label="暂停画面"><svg viewBox="0 0 24 24"><path id="pause-symbol" d="M9 6v12m6-12v12"/></svg></button><button id="fullscreen" class="icon-button" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg></button></nav>
-    <label class="interior-views" for="view-interior"><span>走进木屋</span><select id="view-interior" aria-label="室内视角"><option value="">选择室内视角</option><option value="room">卧室与工作区 · 3</option><option value="bedsea">床边看海 · 4</option><option value="plan">去屋顶俯视 · 5</option></select></label>
-    <span class="hint">拖动环顾 · 滚轮靠近 <span>1–5 切换视角 · WASD 室内移动 · R 复位</span></span>
+  <footer class="ui footer">
+    <nav class="controls" aria-label="切换视角">
+      <button id="view-wide" title="海岸全景（1）" aria-label="海岸全景" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14l6-8 4 5 3-4 7 7M2 17q2.5-2 5 0t5 0 5 0 5 0M2 21q2.5-2 5 0t5 0 5 0 5 0M17 4h.02"/></svg><span>海湾</span></button>
+      <button id="view-deck" title="露台时光（2）" aria-label="露台时光" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h14v4a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM17 11h2a3 3 0 0 1 0 6h-2.5M7 7c2-2-2-2 0-5M12 7c2-2-2-2 0-5M2 21h17"/></svg><span>露台</span></button>
+      <button id="view-room" title="卧室与工作区（3）" aria-label="卧室与工作区" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19v-7l2-6h14l2 6v7M3 13h18M3 17h18M7 13v-3h4v3m2 0v-3h4v3"/></svg><span>卧室</span></button>
+      <button id="view-bedsea" title="床边看海（4）" aria-label="床边看海" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM2 20h20M10 4v16M4 13h16M14 10a2 2 0 1 1 4 0"/></svg><span>窗景</span></button>
+      <button id="view-plan" title="去屋顶俯视（5）" aria-label="去屋顶俯视" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h6m5 0h5M13 4v5m0 8v3"/></svg><span>俯瞰</span></button>
+      <button id="view-trail" title="林间小径（6）" aria-label="林间小径" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3l-5 8h2l-3 5h12l-3-5h2zM7 16v4M15 10l3-5 4 7h-2l3 5h-8m3 0v3"/></svg><span>林径</span></button>
+      <button id="view-desk" title="书桌近景（7）" aria-label="书桌近景" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3m-5 0h10M3 14h18"/></svg><span>书桌</span></button>
+      <button id="walk-open" title="第一人称漫游（F）" aria-label="进入第一人称漫游" aria-keyshortcuts="F"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.3" cy="3.4" r="1.85"/><path d="m6 12 1.3-4 4.7-1.1 2.5 4.6 3.8 1M12 7l-2 7.2 4.2 2.5 1.6 5M10.6 12.5l-1.7 5-4.3 3.1"/></svg><span>漫游</span></button>
+    </nav>
+    <div id="walk-tools" hidden role="group" aria-label="第一人称漫游">
+      <span class="waypoint">
+        <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.2"/><path d="M13 2v2m0 18v2M2 13h2m18 0h2"/><g id="needle"><path d="M13 5.5 15.8 13 13 20.5 10.2 13Z"/><path d="M13 5.5 15.8 13h-5.6Z" fill="currentColor"/></g></svg>
+        <span id="walk-place" role="status"></span>
+      </span>
+      <span id="walk-help" title="按住 Shift 快走，再按空格可以跳得更远">WASD 行走　拖动环顾　空格跳跃　P 暂停</span>
+      <button id="walk-lock" type="button" title="跟随鼠标转头，按 Esc 退出漫游"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 6v3"/></svg>跟随鼠标</button>
+      <button id="walk-home" title="回到起点（R）" aria-label="回到漫游起点"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8.5 8.5 0 1 1 .5 7M4 3v6h6"/></svg></button>
+      <button id="walk-exit" title="退出漫游（Esc）" aria-label="退出漫游" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4v16h7M9 12h12m-4-4 4 4-4 4"/></svg>退出</button>
+    </div>
+    <div id="stick" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="m46 13 4-4 4 4m33 33 4 4-4 4M54 87l-4 4-4-4M13 54l-4-4 4-4"/></svg><i></i></div>
+    <button id="walk-jump" type="button" aria-label="跳跃" aria-keyshortcuts="Space" aria-disabled="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M6 9l6-6 6 6M5 21h14"/></svg>跳跃</button>
+    <div class="hint"><span>拖动环顾</span><i></i><span>双击净览</span></div>
   </footer>
   <div id="toast" role="status"></div>
   <div id="graphics-status" hidden role="status"><span id="graphics-message">正在恢复画面…</span><button onclick="location.reload()">重新载入</button></div>
@@ -37,15 +72,23 @@
   <script src="nature-assets.js"></script>
   <script src="coast-assets.js"></script>
   <script src="ocean.js"></script>
+  <script src="hillside.js"></script>
   <script src="terrain.js"></script>
   <script src="post.js"></script>
   <script src="softgoods.js"></script>
+  <script src="bedding.js"></script>
+  <script src="workstation.js"></script>
+  <script src="joinery.js"></script>
   <script src="interior.js"></script>
   <script src="sky.js"></script>
   <script src="lighting.js"></script>
   <script src="cabin.js"></script>
+  <script src="harbour.js"></script>
+  <script src="craft.js"></script>
   <script src="terrace.js"></script>
+  <script src="walk.js"></script>
   <script src="backshore.js"></script>
+  <script src="garden.js"></script>
   <script src="headland.js"></script>
   <script src="audio.js"></script>
   <script src="controls.js"></script>

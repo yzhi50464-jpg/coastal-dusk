@@ -20,7 +20,7 @@
     const profiles={
       high:{name:'精细',ratio:1.75,pixels:2600000,shadow:2048,reflection:512,post:'full',aoSamples:12,samples:Math.min(4,capabilities.samples)},
       balanced:{name:'均衡',ratio:1.35,pixels:1400000,shadow:1024,reflection:256,post:'balanced',aoSamples:8,samples:0},
-      low:{name:'流畅',ratio:1,pixels:750000,shadow:1024,reflection:128,post:'off',aoSamples:0,samples:0}
+      low:{name:'流畅',ratio:1,pixels:750000,shadow:1024,reflection:128,post:'lite',aoSamples:0,samples:0}
     };
     const memory=navigator.deviceMemory||8,cores=navigator.hardwareConcurrency||8;
     const inferAutoLevel=()=>{

@@ -1,7 +1,7 @@
 'use strict';
 
 const CoastalHeadland = (() => {
-  function detail({ THREE, scene, coastHeight, nightUniform = { value: 0 } }) {
+  function detail({ THREE, scene, coastHeight, nightUniform, beacon, quay, halo }) {
     const land = scene.getObjectByName('Forested headland');
     const grid = land.geometry.attributes.position;
     const columns = land.geometry.parameters.widthSegments;
@@ -92,75 +92,90 @@ const CoastalHeadland = (() => {
       }
     }
 
-    const plaster = ['#a6a6a0', '#9a9486', '#c0b5a3', '#9a9b94', '#b4a798', '#a0a4a0'];
-    const slates = ['#495563', '#536171', '#656469', '#53494a', '#706054'];
-    const rubble = ['#535651', '#696a62', '#616764', '#515954', '#74746a'];
-    const glass = ['#dcb477', '#cca77d', '#e0bc98'];
-    const leaf = ['#424e49', '#4d5b51', '#465d4e', '#596554', '#5a6250'];
+    const plaster = ['#776c60', '#786d61', '#9a8876', '#666969', '#8c806e', '#746762'];
+    const slates = ['#323842', '#393e49', '#51453c', '#4a3933', '#423a32'];
+    const rubble = ['#454744','#49483f','#434842','#373b3c','#5d584d'];
+    const glass = ['#f2a65f', '#ffce8a', '#eca462', '#ffc986', '#eac699'];
+    const leaf = ['#29332e','#343e32','#354438','#3a4839','#3b4230'];
+    // Stagger the quay, the middle terrace and a few houses in the saddle.
+    // The long axis faces the shore on some roofs and crosses it on others.
     const settlements = [
-      // x, setback from the shore, footprint, wall height, rotation
-      [-32, 33, 4.7, 3.4, 3.3, -.22], [-26, 26, 4.0, 3.5, 3.1, -.64],
-      [-22, 35, 4.4, 3.5, 3.9, .25], [-16, 24, 5.0, 3.7, 4.2, -.18],
-      [-7, 31, 4.3, 3.7, 3.1, .84], [-3, 22, 5.2, 4.0, 4.3, .18],
-      [2, 31, 4.4, 3.2, 3.0, -.14], [4, 16, 4.4, 3.7, 3.4, -.60],
-      [9, 24, 4.8, 3.8, 3.9, .10], [13, 15, 3.6, 3.0, 2.9, .23],
-      [15, 31, 4.1, 3.5, 3.2, -.78], [19, 22, 3.4, 3.0, 2.8, -.24],
+      [-46,17,4.3,3.1,2.7,-.46],[-41,15,3.6,3.2,2.3,-.28],
+      [-35,29,3.6,3.2,2.3,.12],[-30,9,4.9,2.9,2.0,.14],
+      [-26,21,4.0,3.1,3.1,.23],[-22,19,3.1,2.7,1.9,.49],
+      [-20,7,3.9,2.7,2.1,.19],[-13,14,4.5,3.4,3.1,-.08],
+      [-9,17,3.5,3.1,2.4,-.42],[-4,6.8,4.9,2.9,2.2,-.29],
+      [2,16,3.46,3.4,2.3,-.18],[6,6.2,3.5,2.7,1.7,-.48],
+      [11,7.6,4.4,2.8,2.8,.23],[17,4,3.4,2.4,1.9,-.38]
     ];
     let litWindows = 0;
-    function cottage(site, index) {
-      const [x, inset, w, d, h, yaw] = site;
-      const z = coastalZ(x, inset);
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      const point = (px, py, pz) => new THREE.Vector3(x + px * cos + pz * sin, py, z - px * sin + pz * cos);
-      const corners = [
-        point(-w / 2, 0, -d / 2), point(w / 2, 0, -d / 2),
-        point(w / 2, 0, d / 2), point(-w / 2, 0, d / 2),
-      ].map(p => groundAt(p.x, p.z));
-      const floor = Math.max(...corners, groundAt(x, z)) + .04;
-      const footing = Math.min(...corners) - .22;
-      const eave = floor + h;
-      const ridge = eave + w * between(.22, .31);
-      const wallColor = choose(plaster);
-      const slate = choose(slates);
-      const roofW = w / 2 + .24;
-      const roofD = d / 2 + .27;
-      addPrimitive(unitBox, choose(rubble), x, (floor + footing) / 2, z, w + .16, floor - footing, d + .16, yaw);
-      addPrimitive(unitBox, wallColor, x, floor + h / 2, z, w, h, d, yaw);
-      const frontGable = [point(-w / 2, eave, d / 2), point(w / 2, eave, d / 2), point(0, ridge, d / 2)];
-      const backGable = [point(w / 2, eave, -d / 2), point(-w / 2, eave, -d / 2), point(0, ridge, -d / 2)];
-      addFace(frontGable, wallColor);
-      addFace(backGable, wallColor);
-
-      const leftEdge = [point(-roofW, eave, -roofD), point(-roofW, eave, roofD)];
-      const rightEdge = [point(roofW, eave, -roofD), point(roofW, eave, roofD)];
-      const cap = [point(0, ridge + .11, -roofD), point(0, ridge + .11, roofD)];
-      addFace([leftEdge[0], leftEdge[1], cap[1], cap[0]], slate);
-      addFace([cap[0], cap[1], rightEdge[1], rightEdge[0]], slate);
-      for (const edge of [leftEdge, rightEdge]) {
-        for (let i = 0; i < 2; i++) {
-          const a = cap[i];
-          const b = edge[i];
-          const trimX = (a.x + b.x) / 2;
-          const trimY = (a.y + b.y) / 2;
-          const trimZ = (a.z + b.z) / 2;
-          const trimPitch = Math.atan2(a.y - b.y, roofW) * (edge === leftEdge ? 1 : -1);
-          addPrimitive(unitBox, '#4c4849', trimX, trimY - .06, trimZ, a.distanceTo(b), .13, .11, yaw, opaque, trimPitch);
+    function cottage(site,index) {
+      const [x,inset,w,d,h,yaw]=site;
+      const z=coastalZ(x,inset);
+      const sin=Math.sin(yaw),cos=Math.cos(yaw);
+      const point=(px,py,pz)=>new THREE.Vector3(x+px*cos+pz*sin,py,z-px*sin+pz*cos);
+      function block(tint,px,py,pz,sx,sy,sz,batch=opaque) {
+        const v=point(px,py,pz);
+        addPrimitive(unitBox,tint,v.x,v.y,v.z,sx,sy,sz,yaw,batch);
+      }
+      const corners=[point(-w/2,0,-d/2),point(w/2,0,-d/2),point(w/2,0,d/2),point(-w/2,0,d/2)]
+        .map(p=>groundAt(p.x,p.z));
+      const floor=Math.max(...corners,groundAt(x,z))+.04, bottom=Math.min(...corners)-.24;
+      const walls=choose(plaster),roof=choose(slates), trim='#342f2e';
+      const sideways=index%4!==0&&index%4!==2;
+      const eave=floor+h,ridge=eave+(sideways?d:w)*between(.134,.219);
+      // Remap roof coordinates rather than rotating the whole house.
+      const across=(sideways?d:w)*.5,run=(sideways?w:d)*.5;
+      const roofPoint=(a,y,b)=>sideways?point(b,y,-a):point(a,y,b);
+      block(choose(rubble),0,(floor+bottom)/2,0,w+.13,floor-bottom,d+.13);
+      block(walls,0,floor+h/2,0,w,h,d);
+      block(trim,0,eave-.06,0,w+.11,.11,d+.11);
+      for(const side of [-1,1]){
+        addFace([roofPoint(-across*side,eave,run*side),roofPoint(across*side,eave,run*side),
+          roofPoint(0,ridge,run*side)],walls);
+        const r=run+.22,edge=(across+.21)*side;
+        addFace([roofPoint(0,ridge+.04,-r*side),roofPoint(0,ridge+.04,r*side),
+          roofPoint(edge,eave-.03,r*side),roofPoint(edge,eave-.03,-r*side)],roof);
+      }
+      block(roof,0,ridge+.056,0,sideways?w+.48:.13,.1,sideways?.13:d+.48);
+      if(index%3!==1){
+        block(choose(rubble),w*.21,ridge-.06,-d*.19,.34,.87,.38);
+        block(trim,w*.21,ridge+.37,-d*.19,.42,.09,.45);
+      }
+      // Recessed bands and shutters are left dark around the smaller
+      // light sources. A porch throws a low pool instead of bleaching the wall.
+      const levels=h>2.6?2:1, b=d*.5;
+      block(trim,-w*.34,floor+.59,b+.018,.57,1.21,.09);
+      const bays=w>4?4:3;
+      for(let k=0;k<levels;k++)for(let i=k===0?1:0;i<bays;i++){
+        const center=((i+.5)/bays-.5)*w*.93;
+        const y=floor+(k+.61)*h/levels;
+        const width=between(.36,.58),glow=random();
+        block('#2d2b29',center,y,b+.039,width+.16,.63,.075);
+        if(glow<.35)continue;
+        const color=new THREE.Color(choose(glass)).multiplyScalar(.48+1.11*glow);
+        block(color,center,y,b+.09,width,.39,.035,bright);
+        block(trim,center+.04,y,b+.115,.052,.46,.035);
+        litWindows++;
+      }
+      const side=yaw>0?-1:1;
+      for(const slot of [-.25,.23]){
+        const y=eave-.73;
+        block(trim,side*(w*.5+.028),y,slot*d,.079,.59,.5);
+        if(random()<.46){
+          block(choose(glass),side*(w*.5+.076),y,slot*d,.035,.37,.32,bright);
+          litWindows++;
         }
       }
-      if (index % 3 !== 0) {
-        const chimney = point(w * .23, ridge - .14, -d * .19);
-        addPrimitive(unitBox, choose(rubble), chimney.x, chimney.y, chimney.z, .44, .96, .47, yaw);
+      if(!sideways||levels===2){
+        const y=floor+h/levels;
+        block(roof,0,y+.023,b+.26,w+.09,.135,.72);
+        for(const a of [-.47,.02,.47])block(trim,a*w,floor+(y-floor)*.5,b+.5,.068,y-floor,.068);
       }
-      const door = point(-w * .24, floor + h * .29, d / 2 + .03);
-      addPrimitive(unitBox, '#424849', door.x, door.y, door.z, .55, h * .58, .09, yaw);
-      for (const slot of [-1, 1]) {
-        const lit = (index * 3 + slot) % 7 < 2 && index > 2;
-        const window = point(slot * w * .25, floor + h * .70, d / 2 + .045);
-        addPrimitive(unitBox, '#5a5a55', window.x, window.y, window.z, .65, .74, .09, yaw);
-        const pane = point(slot * w * .25, window.y, d / 2 + .105);
-        addPrimitive(unitBox, lit ? choose(glass) : '#485764', pane.x, pane.y, pane.z, .46, .53, .06, yaw, lit ? bright : opaque);
-        if (lit) litWindows++;
+      if(index%3!==1){
+        const p=point(-w*.29,floor+1.1,b+.27);
+        block('#ffac4a',-w*.29,floor+1.1,b+.27,.23,.29,.23,bright);
+        halo(scene,p.x,p.y,p.z+.22,between(2.9,4.6),.50);
       }
     }
     settlements.forEach(cottage);
@@ -214,7 +229,8 @@ const CoastalHeadland = (() => {
     }
 
     const towerX = 24.5;
-    const towerZ = coastalZ(towerX, 17);
+    const towerZ = coastalZ(towerX, 8);
+    beacon.set(towerX,towerZ);
     const towerY = groundAt(towerX, towerZ);
     const towerFloor = Math.max(towerY, groundAt(towerX - 1, towerZ), groundAt(towerX, towerZ - 1));
     addPrimitive(lantern, '#77766a', towerX, towerFloor - .34, towerZ, 1.34, 1.24, 1.34);
@@ -225,6 +241,54 @@ const CoastalHeadland = (() => {
     addPrimitive(towerTop, '#594c4d', towerX, towerFloor + 6.13, towerZ, .92, .68, .92);
     addPrimitive(unitBox, '#555861', towerX, towerFloor + .69, towerZ + .966, .49, 1.32, .11);
 
+    // An iron walk around the light, with a narrow parapet and a dark cap.
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,x=towerX+Math.sin(a),z=towerZ+Math.cos(a);
+      addPrimitive(unitBox,'#252937',x,towerFloor+5.28,z,.051,.56,.057,a);
+      addPrimitive(unitBox,'#272938',x,towerFloor+5.57,z,.55,.049,.057,a);
+    }
+    addPrimitive(lantern,'#432e28',towerX,towerFloor+5.86,towerZ,.86,.16,.86);
+    addPrimitive(lantern,'#382b26',towerX,towerFloor+6.63,towerZ,.046,.53,.046);
+    const beaconGlow = halo(scene,towerX,towerFloor+5.49,towerZ+.8,6.2,.85);
+    beaconGlow.name = 'Harbour beacon';
+    addPrimitive(lantern, '#ffd798', towerX, towerFloor + 5.44, towerZ, .74, .65, .74, 0, bright);
+    // The quay hugs a single surveyed contour. Short stepped lengths avoid
+    // stretching one flat wall across the gullies between the houses.
+    const wharf=x=>coastalZ(x,1.87+.34*Math.cos(x*.39)+.41*Math.sin(x*.71));
+    for(let i=0;i<86;i++){
+      const x=-63+i,z=wharf(x),next=wharf(x+1),dz=next-z;
+      const top=groundAt(x+.5,z+.5*dz)+.173;
+      if(top<.21||i%26>21)continue;
+      const run=Math.hypot(1,dz)+.056,angle=-Math.atan(dz);
+      addPrimitive(unitBox,choose(rubble),x+.5,(top-.25)/2,z+dz*.5,run,top+.25,.52,angle);
+      addPrimitive(unitBox,'#897664',x+.5,top,z+dz*.5,run,.096,.59,angle);
+      if(i%4===0)addPrimitive(unitBox,'#625f51',x,top*.5,z+.14,.28,top+.36,.58,angle);
+    }
+    for(let j=0;j<52;j++){
+      const x=-60+j*1.64+between(-.8,.8), depth=between(.38,1.34);
+      const z=coastalZ(x,between(.02,.62));
+      if(Math.sin(x*.33)<-.83)continue;
+      for(let k=0;k<6;k++){
+        const r=depth*between(.41,1.03);
+        addPrimitive(stone,choose(rubble),x+between(-1.1,1.1)*depth,groundAt(x,z)*.51-r*.23,
+          z+between(-.48,1.57)*depth,r*1.4,r*between(.49,1.16),r*.87,x+.5*k,opaque,between(-.49,.38));
+      }
+    }
+    // Beacon coordinates are shared by the water shader and the light meshes.
+    for (let i=0; i<38; i++) {
+      const x=-62+i*2.32+between(-.71,.71), z=wharf(x);
+      const y=groundAt(x,z)+1.05;
+      const index=[18,26,32].indexOf(i);
+      if(index!==-1)quay[index].set(x,z);
+      else if(i%7===0||i%11===0||y<.83)continue;
+      const hot=index!==-1;
+      addPrimitive(unitBox,'#5c5048',x,y-.91,z,.275,.74,.269);
+      addPrimitive(unitBox,'#403430',x,y-.48,z,.08,.96,.08);
+      addPrimitive(unitBox,'#322720',x,y+.15,z,.34,.067,.34);
+      addPrimitive(unitBox,'#504338',x,y-.144,z,.31,.085,.31);
+      addPrimitive(unitBox,new THREE.Color(choose(glass)).multiplyScalar(hot?3:1.15),x,y,z,.21,.29,.21,0,bright);
+      halo(scene,x,y,z+.18,hot?3.8:between(1.55,2.48),hot?.66:.52);
+    }
     function renderBatch(name, batch, material) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
@@ -245,7 +309,7 @@ const CoastalHeadland = (() => {
       `);
     };
     renderBatch('Headland stone village and navigation tower', opaque, stoneMaterial);
-    renderBatch('Headland lit windows', bright, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    renderBatch('Headland lit windows', bright, new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.15, 1.55, 1.09), fog: false }));
     for (const geometry of [unitBox, stone, towerBase, towerTop, lantern]) geometry.dispose();
     scene.userData.headlandDetail = {
       buildings: settlements.length,
@@ -254,6 +318,7 @@ const CoastalHeadland = (() => {
       triangles: (opaque.positions.length + bright.positions.length) / 9,
       drawCalls: 2,
     };
+    return { coastalZ, groundAt, wharf, settlements };
   }
 
   return { detail };
