@@ -13,6 +13,21 @@
         const x = Math.round(Math.cos(a) * k), y = Math.round(Math.sin(a) * k);
         modes.push([x, y, random() * Math.PI * 2, .028 / Math.pow(k / 5, .38)]);
       }
+      // A tileable, jittered cell boundary gives the broken edges of bubble
+      // rafts. Store it in the unused alpha channel of the ripple mip chain.
+      const sites=Float32Array.from({length:16*16*2},()=>.07+.86*random());
+      function film(x,y){
+        const u=x/16,v=y/16;
+        let first=8,second=8;
+        for(let j=(y>>4)-1;j<=(y>>4)+1;j++)for(let i=(x>>4)-1;i<=(x>>4)+1;i++){
+          const k=2*((j&15)*16+(i&15));
+          const dx=i+sites[k]-u,dz=j+sites[k+1]-v;
+          const r=dx*dx+dz*dz;
+          if(r<first){second=first;first=r;}
+          else if(r<second)second=r;
+        }
+        return Math.round(255*Math.exp(-8*(Math.sqrt(second)-Math.sqrt(first))));
+      }
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         let dx = 0, dz = 0, h = 0;
         for (const [kx, kz, phase, amplitude] of modes) {
@@ -24,7 +39,7 @@
         const i = (y * size + x) * 4;
         data[i] = Math.max(0, Math.min(255, 128 + dx * 310));
         data[i + 1] = Math.max(0, Math.min(255, 128 + dz * 310));
-        data[i + 2] = Math.max(0, Math.min(255, 128 + h * 170)); data[i + 3] = 255;
+        data[i + 2] = Math.max(0, Math.min(255, 128 + h * 170)); data[i + 3] = film(x,y);
       }
       const ripples = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
       ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
@@ -32,53 +47,68 @@
       ripples.generateMipmaps = true; ripples.anisotropy = 8; ripples.needsUpdate = true;
       const uniforms = {
         uTime: timeUniform, uNight: nightUniform,uSkyTexture:{value:skyTexture}, uWind: { value: wind }, uRipples: { value: ripples },
+        uWash:{value:null},uBlend:{value:0},
         uShoreMap:{value:null},uShoreBounds:{value:new THREE.Vector4(-44,-85,1/70,1/130)}
       };
+      // Five intersecting wave trains. Pack exactly the same parameters into
+      // the vertex/fragment shaders and the CPU shore sampler (metres, seconds).
+      // Each row holds kx, kz, angular frequency, phase, amplitude and a bend.
+      const trains=[
+        [.79, .19,1.52, .18,.119, -.12, .39, .31],
+        [.40,-.16,1.09,1.37,.105,  .07, .19,-.18],
+        [1.06,-.41,1.87,3.68,.076, .17, .46, .49],
+        [.54, .34,1.32,5.19,.078, -.14, .27,-.25],
+        [1.28, .31,2.11,2.75,.044,-.13, .52,-.47]
+      ];
+      const swellTerms=trains.map(([kx,kz,omega,offset,amp,bx,bz,rate])=>
+        `w+=train(p,t,vec4(${kx},${kz},${omega},${offset}),vec3(${bx},${bz},${rate}))*${amp};`
+      ).join('\n          ');
+      function elevation(x,z,t,wind){
+        let y=0;
+        for(let i=0;i<trains.length;i++){
+          const a=trains[i];
+          const bend=1.08*Math.sin(x*a[5]+z*a[6]+t*a[7]+a[3]);
+          const h=Math.sin(x*a[0]+z*a[1]+t*a[2]+a[3]+bend);
+          y+=a[4]*(h+.24*(h*h-.5));
+        }
+        return y*(.28+.72*wind);
+      }
       const waveGLSL = `
         uniform vec4 uInlet;
         float shelteredInlet(vec2 p){
           return 1.-smoothstep(.57,1.52,length((p-uInlet.xy)*uInlet.zw));
         }
-        // A steep leading face crosses the bay in uneven groups. Use the same
-        // phase for the displaced mesh, reflections, breaking lip and spray.
-        float frontPhase(vec2 p,float t){
-          return .83*p.x+.19*p.y+1.54*t+.61*sin(.44*p.y-.13*p.x+.28*t)+.54*sin(.21*p.y+.16*t);
-        }
-        float setStrength(vec2 p,float t){
-          return .67+.20*sin(.126*p.x-.17*p.y+.43*t)+.17*sin(.33*p.x+.49*p.y-.35*t)
-            +.12*cos(.73*p.y-.224*p.x+.62*t);
+        vec3 train(vec2 p,float t,vec4 k,vec3 bend){
+          float s=dot(bend.xy,p)+t*bend.z+k.w;
+          float a=dot(k.xy,p)+k.z*t+k.w+1.08*sin(s);
+          float h=sin(a);
+          vec2 slope=(k.xy+1.08*cos(s)*bend.xy)*cos(a)*(1.+.48*h);
+          return vec3(h+.24*(h*h-.5),slope);
         }
         vec3 coastalWave(vec2 p,float t,float wind,float footprint){
-          float a=frontPhase(p,t);
-          float h=sin(a);
-          float steep=.23+.09*wind;
-          float envelope=setStrength(p,t);
-          float slope=cos(a)*(1.+2.*steep*h);
-          vec2 grad=vec2(.83,.19)+.61*vec2(-.13,.44)*cos(.44*p.y-.13*p.x+.28*t);
-          grad.y+=.1134*cos(.21*p.y+.16*t);
+          vec3 w=vec3(0.);
+          ${swellTerms}
           float offshore=smoothstep(38.,153.,length(p));
-          float swell=(.05+.128*wind)*envelope*(1.-.80*offshore)/(1.+footprint);
-          vec3 w=vec3(h+steep*(h*h-.5),grad*slope)*swell;
-          // The crossing sea is longer and lower. Only the broad waves move
-          // the mesh, shorter waves are resolved per pixel with analytic normals.
-          float amplitude=.19;
+          w*=(.28+.72*wind)*(1.-.72*offshore)/(1.+footprint);
+          // Short ripples contribute to the reflection even below mesh resolution.
+          float amplitude=.057;
           vec2 course=p*vec2(.049,.057)+t*vec2(.012,-.013);
           p+=offshore*(2.66*sin(course.yx+sin(course*.83))+
                           1.62*cos(course*1.27+course.yx*.73));
-          for(int i=0;i<9;i++){
+          for(int i=2;i<9;i++){
             float f=float(i),k=.445*pow(1.76,f);
             float fk=footprint*k*k;
             if(fk>=25.)break;
-            float angle=i==0?-.39:(i==1?.61:(i==2?-.93:f*2.399963+.43));
+            float angle=i==2?-.93:f*2.399963+.43;
             vec2 direction=vec2(cos(angle),sin(angle));
             float phase=dot(direction,p)*k+.76*sin(dot(p,direction.yx)*k*.29+f)+t*sqrt(k*9.81)*.53+f*8.57;
             float fade=(1.-smoothstep(20.,25.,fk))/(1.+fk);
             vec2 packetDirection=vec2(cos(f*.71+.61),sin(f*.71+.61))*(.038+f*.004);
             float packetPhase=dot(p,packetDirection)-t*(.13+f*.003)+f*1.4;
-            float packet=.78+.22*sin(packetPhase);
+            float packet=.75+.25*sin(packetPhase);
             float height=.82*sin(phase)+.18*sin(phase*2.);
             float slope2=.82*cos(phase)+.36*cos(phase*2.);
-            vec2 derivative=packet*slope2*k*direction+height*.22*cos(packetPhase)*packetDirection;
+            vec2 derivative=packet*slope2*k*direction+height*.25*cos(packetPhase)*packetDirection;
             w+=vec3(packet*height,derivative)*amplitude*fade*(.27+.73*wind);
             amplitude*=.55;
           }
@@ -107,7 +137,8 @@
         fragmentShader: `
           uniform float uTime,uNight,uWind;
           uniform sampler2D uRipples;
-          uniform sampler2D uShoreMap;
+          uniform sampler2D uShoreMap,uWash;
+          uniform float uBlend;
           uniform vec4 uShoreBounds;
           uniform vec2 uBoat,uBeacon,uQuay[3];
           uniform mat4 uBoatInverse;
@@ -257,7 +288,7 @@
             // Surf follows a baked field of the actual rock/ground footprints.
             // Advancing wave fronts and receding lace break along that shore.
             // Broken whitecaps only where two trains reinforce one another.
-            float cap=smoothstep(.21,.39,wave.x)*smoothstep(.03,.30,-slopes.x);
+            float cap=smoothstep(.25,.44,wave.x)*smoothstep(.03,.30,-slopes.x);
             float flecks=smoothstep(.44,.64,mix(fleck,rippledLight,.38));
             float capFoam=cap*flecks*(1.-inlet)*smoothstep(.44,1.27,uWind)
               *(1.-smoothstep(48.,115.,distanceToCamera));
@@ -271,47 +302,44 @@
                 vec2 gradient=vec2(texture2D(uShoreMap,shoreUV+vec2(texel.x,0.)).r-texture2D(uShoreMap,shoreUV-vec2(texel.x,0.)).r,
                   texture2D(uShoreMap,shoreUV+vec2(0.,texel.y)).r-texture2D(uShoreMap,shoreUV-vec2(0.,texel.y)).r);
                 vec2 outward=gradient/max(length(gradient),.063);
-                float windward=smoothstep(-.12,.75,dot(outward,normalize(vec2(1.,.2))));
-                // Trace the incoming front back to the closest rock. Its phase
-                // there determines when the advancing lip turns into backwash.
-                float phase=frontPhase(p,uTime);
-                float group=setStrength(p,uTime);
-                float energy=smoothstep(.06,1.55,uWind);
-                float strength=(.36+.91*energy)*(.56+.44*group);
-                float reach=(1.38+2.24*strength)*(.56+.44*windward);
-                float edgePhase=phase-d*dot(outward,vec2(.83,.19));
-                float hit=smoothstep(.1,.95,sin(edgePhase));
-                float ebb=.5+.5*sin(edgePhase-1.58);
+                float windward=smoothstep(-.17,.79,dot(outward,vec2(.98,.2)));
+                float energy=smoothstep(.08,1.52,uWind);
                 vec2 tangent=vec2(-outward.y,outward.x);
-                vec2 flow=p+vec2(.33,.08)*sin(phase)+.14*micro2;
-                flow+=outward*(.18*hit-.23*ebb)+tangent*.105*sin(edgePhase*.88);
-                flow+=vec2(.058,.031)*uTime;
-                float coarse=noise(flow*1.22+vec2(5.,9.));
-                float broken=noise(flow*4.8+coarse*2.3);
-                float bubbles=seaNoise(flow*.68+vec2(.1,-uTime*.024));
-                float lacy=1.-smoothstep(.012,.098,abs(broken*.61+bubbles*.39-.5));
-                float froth=smoothstep(.26,.67,noise(flow*10.4)*.55+seaNoise(flow*1.65)*.45);
-                float holes=smoothstep(.37,.69,coarse*.51+broken*.36+bubbles*.13);
-                float ragged=(coarse-.5)*.92+(broken-.5)*.52+(bubbles-.5)*.32;
-                float r=max(0.,d+ragged*.61);
-                float shore=1.-smoothstep(.4,reach,r);
-                float lip=smoothstep(.73,.99,sin(phase+ragged-.16));
-                float incoming=lip*shore*(.19+.81*windward)*(.41+.59*holes);
-                float crash=hit*exp(-r*1.6)*(.22+.78*windward);
-                float sheets=1.-smoothstep(.0,.74,abs(r-.22-ebb*reach*.54));
-                float wash=(.14+.86*ebb)*shore*(.22+.78*windward);
-                float wisps=.19*holes+.49*lacy+.66*froth;
-                float speckle=seaNoise(flow*2.24+vec2(broken*.1,.03*uTime));
-                float foamGrain=.13+.57*froth+.31*lacy+.21*holes+.42*smoothstep(.24,.69,speckle);
-                float residual=exp(-1.52*r)*(.16+.42*ebb+.24*hit)*(.42+.58*windward);
-                foam=incoming*(.21+.5*wisps)+crash*(.23+.65*wisps);
-                foam+=wash*(.41*sheets+.37*holes)*wisps+residual*wisps;
-                float coverage=1.-field.g;
-                // Allow a thin film on newly submerged rocks as the crest climbs.
-                coverage=max(coverage,1.-smoothstep(-.06,.07,field.b*8.-.5-vSeaWorld.y));
-                foam=(1.-exp(-foam*strength*1.34))*foamGrain*coverage*(1.-smoothstep(4.1,5.5,d));
+                // Red carries older foam downstream. Green is short-lived
+                // entrained air on impact. Interpolate successive solver ticks.
+                vec2 warp=micro2*.105+micro*.055;
+                vec4 history=texture2D(uWash,shoreUV+warp*uShoreBounds.zw);
+                vec2 wash=mix(history.ba,history.rg,uBlend);
+                float fresh=wash.g;
+                float edge=1.-smoothstep(.2,3.85,d);
+                float pressure=smoothstep(.038,.33,wave.x-.32*slopes.x);
+                float lip=pressure*edge*windward;
+                // Pull holes in the sheet, then fray the boundaries into
+                // finer cell walls. Use overlapping scales so the
+                // backwash can slide between rocks without texture seams.
+                vec2 flow=p+warp*.64+slopes*.23;
+                flow+=outward*(.32*pressure-.24*fresh)+tangent*.13*sin(p.y*1.7+uTime);
+                flow-=vec2(.32,.055)*uTime;
+                float coarse=noise(flow*1.67+vec2(7.1,4.6));
+                vec2 curl=vec2(coarse-.5,noise(flow*2.33+uTime*.21)-.5);
+                vec2 q=flow+curl*.36+micro*.029;
+                vec4 cells=texture2D(uRipples,q*vec2(.26,.31));
+                vec4 grain=texture2D(uRipples,mat2(.42,-.54,.62,.41)*q+curl*.1+.037*uTime);
+                float mottling=.43*coarse+.37*cells.b+.20*grain.b;
+                float lace=clamp(.76*cells.a+.71*grain.a,0.,1.);
+                float bubbles=smoothstep(.26,.75,grain.b+.27*grain.a);
+                float volume=wash.r*(.41+.56*coarse)+.30*fresh;
+                float grit=seaNoise(flow*1.87+curl*.37+drift*.44);
+                float textureWeight=.22+.30*bubbles+.26*lace+.46*grit;
+                float islands=smoothstep(.24,.71,volume+mottling-.58+lace*.24)*smoothstep(.05,.24,volume);
+                float streaks=smoothstep(.027,.36,volume)*(.23+.77*lace)*(.41+.59*bubbles);
+                float crestFoam=lip*(.21+.72*energy)*(.18+.82*bubbles);
+                float rim=(.092+.25*pressure)*exp(-d*3.)*(.28+.72*bubbles);
+                float white=crestFoam*.69+islands*(.28+.43*bubbles)+streaks*.88+fresh*.49+rim;
+                float coverage=max(1.-field.g,1.-smoothstep(-.06,.07,field.b*8.-.5-vSeaWorld.y));
+                foam=(1.-exp(-white*1.27))*textureWeight*(.65+.35*field.a)*coverage*(1.-smoothstep(4.1,5.5,d));
                 float shallow=exp(-d*.57)*(1.-uNight*.82);
-                color+=vec3(.006,.066,.078)*shore*(.28+.72*lip)*(.45+windward)*(1.-.85*uNight);
+                color+=vec3(.006,.079,.093)*(.72*lip+.39*wash.r+.34*fresh)*(1.-.85*uNight);
                 // Shelter inside the boulders breaks up the outer foam
                 // front. Sky light still reaches the shallow gravel below.
                 foam*=1.-.82*inlet;
@@ -320,8 +348,8 @@
                 color+=inlet*vec3(.008,.066,.064)*(.21+.52*fleck+.44*coarse)*(.4+.6*field.a)*(1.-.78*uNight);
               }
             }
-            vec3 foamColor=mix(vec3(.43,.49,.53),vec3(.065,.095,.13),uNight);
-            color=mix(color,foamColor,clamp(foam+.65*capFoam,0.,.92));
+            vec3 foamColor=mix(vec3(.38,.465,.52),vec3(.047,.073,.116),uNight);
+            color=mix(color,foamColor,clamp(foam+.46*capFoam,0.,.86));
             // Quiet amber flicker near the lit terrace rather than five long streaks.
             vec3 deckLight=vec3(-5.1,3.9,7.8)-vSeaWorld;
             float deckDistance=length(deckLight);
@@ -356,69 +384,179 @@
       // The cabin, woodland and rocks fill depth first. Hidden waves need
       // no refraction, foam or specular lighting when looking inland.
       mesh.renderOrder=80;
-      mesh.userData.surf={version:3,shoreField:true,phases:['incoming front','impact spray','receding wash'],maximumReach:5.5};
+      mesh.userData.surf={version:4,shoreField:true,phases:['incoming front','impact spray','receding wash'],maximumReach:5.5};
       scene.add(mesh);
-      // Pick exposed rock lips from the same height map that drives the surf.
-      // Keep all drops in one draw call. Their motion uses the scene clock,
-      // so pausing, resuming or changing the frame rate never spawns a burst.
-      function addSpray(field){
+      // A narrow, half-resolution copy of the shoreline carries foam between
+      // impacts. Solid cells never transport foam, including behind rock lips.
+      function createSurf(field){
         const {width,height,data:rgba}=field.texture.image;
-        const bounds=field.bounds,points=[],seeds=[];
-        const cellX=1/(bounds.z*width),cellZ=1/(bounds.w*height);
-        for(let j=4;j<height-4;j++){
-          const z=bounds.y+(j+.5)*cellZ;
-          if(z< -56||z>60)continue;
-          for(let i=4;i<width-10;i++){
-            const n=4*(j*width+i);
-            if(rgba[n+1]||!rgba[n-3]||rgba[n+4*7]<19)continue;
-            const x=bounds.x+(i+.5)*cellX;
-            if(x< -11||Math.max(rgba[n-2],rgba[n-6],rgba[n-10])<23||random()>.66)continue;
-            const energy=.5+random()*.5;
-            for(let k=0;k<42;k++){
-              points.push(x+random()*.16,-.085,z+(random()-.5)*.37);
-              seeds.push(random(),random(),random(),energy);
-            }
+        const bounds=field.bounds,inlet=uniforms.uInlet.value;
+        const cols=width/2,rows=height/2,dx=1/(bounds.z*cols),dz=1/(bounds.w*rows);
+        const cells=[],contacts=[],points=[],seeds=[],directions=[];
+        const step=1/14, count=cols*rows, perJet=54;
+        const pixels=new Uint8Array(count*4);
+        const wash=new THREE.DataTexture(pixels,cols,rows,THREE.RGBAFormat);
+        wash.minFilter=wash.magFilter=THREE.LinearFilter;
+        uniforms.uWash.value=wash;
+        const {clamp,smoothstep}=THREE.MathUtils;
+
+        for(let j=2;j<rows-2;j++)for(let i=2;i<cols-2;i++){
+          const id=j*cols+i,n=4*(2*j*width+2*i);
+          const d=rgba[n]*8/255;
+          if(rgba[n+1]||d>5.6)continue;
+          const x=bounds.x+(i+.25)*dx,z=bounds.y+(j+.25)*dz;
+          const gx=(rgba[n+12]-rgba[n-12])/dx;
+          const gz=(rgba[n+12*width]-rgba[n-12*width])/dz;
+          const norm=Math.max(Math.hypot(gx,gz),1),nx=gx/norm,nz=gz/norm;
+          cells.push({id,nx,nz,eddy:Math.sin(.68*x+.94*z)+.47*Math.cos(1.87*x-.23*z),
+            phase:x*.94+z*.29,fade:1-smoothstep(d,4.1,5.6)});
+          if(d>.35||norm<1)continue;
+          const exposure=.34+.66*smoothstep(nx*.98+nz*.2,-.18,.94);
+          const shelter=smoothstep(Math.hypot((x-inlet.x)*inlet.z,(z-inlet.y)*inlet.w),.57,1.52);
+          const power=exposure*(.15+.85*shelter);
+          const contact={id,x,z,power,jet:-1,peak:0,last:-100,level:0,rising:false};
+          contacts.push(contact);
+          // Sample the cliff behind the contact and open water ahead of it.
+          // Flat submerged shelves make froth but don't launch a plume.
+          const at=r=>n+4*(Math.round(nx*r)+Math.round(nz*r)*width);
+          const rim=Math.max(rgba[at(-2)+2],rgba[at(-3)+2],rgba[at(-4)+2]);
+          if(power<.38||rim<18||rgba[at(4)]<11||x< -18||Math.abs(z)>61||random()>.69)continue;
+          contact.jet=points.length/3;
+          const slope=.55+.45*smoothstep(rim,18,47);
+          const ledge=d-.075;
+          for(let k=0;k<perJet;k++){
+            const offset=(random()-.5)*.48;
+            points.push(x-nx*ledge-nz*offset,-.10,z-nz*ledge+nx*offset);
+            directions.push(nx,nz,slope);
+            seeds.push(random(),random(),random(),k<21?1:0);
           }
         }
+        const burst=new THREE.BufferAttribute(new Float32Array(points.length/3*2),2);
+        burst.setUsage(THREE.DynamicDrawUsage);
+        addSpray(points,seeds,directions,burst);
+        let previous=new Float32Array(count*2),next=new Float32Array(count*2);
+        let tick=null;
+
+        function advance(t,wind){
+          const drift=Math.sin(t*.67)*.22;
+          // A calm swell wets the edge but traps less air than a wind-driven breaker.
+          const aeration=.58+.46*wind;
+          // Semi-Lagrangian backtrace. Fresh aerated water pushes away from
+          // the ledge, loses momentum and curls sideways as the next set arrives.
+          for(let k=0;k<cells.length;k++){
+            const {id,nx,nz,eddy,phase,fade}=cells[k],m=2*id;
+            const cross=eddy*.25+drift;
+            const speed=.26+.19*wind+.76*previous[m+1]+.33*Math.sin(phase+1.57*t);
+            const u=-(nx*speed-nz*cross+.10)*step/dx;
+            const v=-(nz*speed+nx*cross)*step/dz;
+            const iu=Math.floor(u),iv=Math.floor(v);
+            const a=m+2*(iu+iv*cols),b=a+2*cols;
+            const fx=u-iu,fz=v-iv;
+            const aa=(1-fx)*(1-fz),ab=fx*(1-fz),ba=(1-fx)*fz,bb=fx*fz;
+            next[m]=fade*.972*(aa*previous[a]+ab*previous[a+2]+ba*previous[b]+bb*previous[b+2]);
+            next[m+1]=.884*(aa*previous[a+1]+ab*previous[a+3]+ba*previous[b+1]+bb*previous[b+3]);
+          }
+          let changed=false;
+          for(let k=0;k<contacts.length;k++){
+            const c=contacts[k],m=c.id*2;
+            const h=elevation(c.x,c.z,t,wind);
+            const pressure=clamp((h+.034)*3.6,0,1)*c.power;
+            if(c.rising&&h<=c.level&&t-c.last>1.18){
+              c.peak=clamp((c.level-.045)*4.45,0,1.6)*c.power;
+              c.last=t-step;
+              if(c.jet>=0&&c.peak>.16){
+                for(let j=c.jet;j<c.jet+perJet;j++)burst.setXY(j,c.last,c.peak);
+                changed=true;
+              }
+            }
+            c.rising=h>c.level;c.level=h;
+            const surge=c.peak*Math.max(0,1-(t-c.last)/.84);
+            const source=Math.min(1,pressure*.86*aeration+surge);
+            next[m]=Math.min(1,next[m]+(1-next[m])*source*.55);
+            next[m+1]=Math.max(next[m+1],source);
+          }
+          if(changed)burst.needsUpdate=true;
+          const temp=previous;previous=next;next=temp;
+        }
+
+        return function updateSurf(t,wind){
+          const target=Math.floor(t/step);
+          if(tick===null||target<tick||target-tick>16){
+            // Pre-roll a few seconds when opening the scene or seeking a frame.
+            previous.fill(0);next.fill(0);
+            burst.array.fill(0);burst.needsUpdate=true;
+            for(const c of contacts){c.last=-100;c.peak=0;c.level=0;c.rising=false;}
+            tick=target-42;
+          }
+          uniforms.uBlend.value=t/step-target;
+          if(tick===target)return;
+          while(tick<target)advance(++tick*step,wind);
+          for(let k=0;k<cells.length;k++){
+            const m=cells[k].id*2;
+            pixels[m*2]=previous[m]*255;pixels[m*2+1]=previous[m+1]*255;
+            pixels[m*2+2]=next[m]*255;pixels[m*2+3]=next[m+1]*255;
+          }
+          wash.needsUpdate=true;
+        };
+      }
+
+      function addSpray(points,seeds,directions,burst){
         const drops=new THREE.BufferGeometry();
         drops.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
         drops.setAttribute('seed',new THREE.Float32BufferAttribute(seeds,4));
+        drops.setAttribute('direction',new THREE.Float32BufferAttribute(directions,3));
+        drops.setAttribute('burst',burst);
         const mist=new THREE.ShaderMaterial({
           transparent:true,depthWrite:false,
-          uniforms:{uTime:timeUniform,uWind:uniforms.uWind,uNight:nightUniform,uInlet:uniforms.uInlet,uPixels:{value:720}},
+          uniforms:{uTime:timeUniform,uWind:uniforms.uWind,uNight:nightUniform,uPixels:{value:720},uRipples:uniforms.uRipples},
           vertexShader:`
             uniform float uTime,uWind,uPixels;
             attribute vec4 seed;
-            varying float alpha;
-            ${waveGLSL}
+            attribute vec3 direction;
+            attribute vec2 burst;
+            varying vec3 mist;
             void main(){
-              vec2 p=position.xz;
-              float phase=frontPhase(p,uTime);
-              float age=mod(phase-.85-seed.x*.75,6.2831853)/1.54;
-              float exposure=(1.-shelteredInlet(p))*setStrength(p,uTime);
-              float power=seed.w*(.42+.74*uWind)*exposure;
-              float velocity=(1.8+2.46*seed.y)*sqrt(power);
-              float life=velocity/4.9;
-              float f=age/max(.01,life);
+              // Phase jitter splits the thin splash sheet into fingers and
+              // slower, heavier drops. Each impact uses a new fan direction.
+              float age=uTime-burst.x-.14*seed.x*seed.x;
+              float power=burst.y*direction.z;
+              if(age<0.||age>1.45||power<=0.){
+                gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;mist=vec3(0.);return;
+              }
+              float plume=seed.w;
+              float jitter=fract(seed.z+burst.x*.371);
+              float fan=sin(dot(position.xz,vec2(.82,1.73))+burst.x*.75);
+              float velocity=(1.56+2.88*seed.y)*sqrt(power)*(1.-.16*plume)*(.938+.13*fan);
+              float life=velocity/4.9+.055;
+              float f=age/life;
+              vec2 n=direction.xy,side=vec2(-n.y,n.x);
+              vec2 push=n*(-.27+1.35*seed.x)+side*((jitter-.5)*4.37+1.28*fan);
               vec3 q=position;
-              q.y+=.16*power+age*(velocity-4.9*age);
-              q.x+=age*(.25+.82*seed.x)*power;
-              q.z+=age*(seed.z-.5)*2.84;
+              q.y+=.045+.21*power+age*(velocity-4.9*age);
+              q.xz+=age*push*sqrt(power)-vec2(.49,.08)*uWind*age*age;
               vec4 eye=modelViewMatrix*vec4(q,1.);
-              float size=(.008+.033*seed.x*seed.x)*uPixels*projectionMatrix[1][1]/max(-eye.z,.5);
-              alpha=(.22+.44*seed.y)*smoothstep(0.,.16,f)*(1.-smoothstep(.44,1.,f));
-              alpha*=smoothstep(.05,.61,power)*(1.-smoothstep(32.,76.,-eye.z))*min(1.,size);
-              gl_PointSize=clamp(size,1.,7.);
+              float size=mix(.005+.014*seed.z*seed.z,(.078+.155*seed.z+.082*f)*sqrt(power),plume);
+              size*=uPixels*projectionMatrix[1][1]/max(-eye.z,.5);
+              float alpha=smoothstep(0.,.11,f)*(1.-smoothstep(.37,.99,f));
+              alpha*=smoothstep(.10,.58,power)*(1.-smoothstep(32.,69.,-eye.z))*min(1.,size);
+              mist=vec3(alpha,plume,jitter);
+              gl_PointSize=clamp(size,1.,mix(5.,56.,plume));
               gl_Position=alpha>.004?projectionMatrix*eye:vec4(2.,2.,2.,1.);
             }
           `,
           fragmentShader:`
             uniform float uNight;
-            varying float alpha;
+            uniform sampler2D uRipples;
+            varying vec3 mist;
             void main(){
               vec2 delta=gl_PointCoord*2.-1.;
               float falloff=max(0.,1.-dot(delta,delta));
-              gl_FragColor=vec4(mix(vec3(.79,.87,.96),vec3(.115,.156,.208),uNight),alpha*falloff*falloff);
+              vec4 flecks=texture2D(uRipples,gl_PointCoord*.43+mist.z);
+              vec2 wisps=texture2D(uRipples,gl_PointCoord*.79-mist.z).rg;
+              float veil=.285*smoothstep(.36,.74,dot(flecks.rgb,vec3(.18,.15,.44))+.23*wisps.x);
+              veil*=.63+.62*wisps.y;
+              float alpha=mist.x*falloff*mix(.72*falloff,veil,mist.y);
+              gl_FragColor=vec4(mix(vec3(.65,.78,.89),vec3(.081,.123,.18),uNight),alpha);
               #include <tonemapping_fragment>
               #include <colorspace_fragment>
             }
@@ -430,15 +568,11 @@
         spray.onBeforeRender=renderer=>{mist.uniforms.uPixels.value=renderer.getCurrentViewport(viewport).w};
         scene.add(spray);
       }
-      // A moored hull averages the long waves across its waterline instead
-      // of following individual short ripples. Match frontPhase at the berth.
       function heave(t,wind){
         const {x,y:z}=uniforms.uBoat.value;
-        const a=.83*x+.19*z+1.54*t+.61*Math.sin(.44*z-.13*x+.28*t)+.54*Math.sin(.21*z+.16*t);
-        const b=.445*(.925*x-.38*z)+.76*Math.sin((-.38*x+.925*z)*.129)+t*1.107;
-        return (.03+.052*wind)*Math.sin(a)+(.024+.054*wind)*Math.sin(b);
+        return .64*elevation(x,z,t,wind);
       }
-      return { mesh, uniforms, addSpray, heave };
+      return { mesh, uniforms, createSurf, heave };
     }
   };
 })();

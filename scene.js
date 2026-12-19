@@ -218,7 +218,7 @@
   waterUniforms.uShoreMap.value=terrain.shoreField.texture;
   waterUniforms.uInlet.value.copy(terrain.inlet);
   waterUniforms.uShoreBounds.value.copy(terrain.shoreField.bounds);
-  ocean.addSpray(terrain.shoreField);
+  const updateSurf=ocean.createSurf(terrain.shoreField);
   // Layered, forested headlands rise continuously from a winding coast.
   function headland(cx,cz,width,depth,height,region='island'){
     const distant=region==='mountains',foothills=region==='village';
@@ -484,6 +484,7 @@
     for(const {light,base} of warmLights)light.intensity=base*(1+state.dusk*.3)*(1+Math.sin(t*1.7+base)*.014);
     steam.forEach(({sprite,phase})=>{const p=(t*.15+phase)%1;sprite.position.set(-.17+Math.sin(p*8+t*.2)*.08,1.92+p*.8,-.08+Math.cos(p*5)*.06);sprite.scale.set(.14+p*.25,.26+p*.35,1);sprite.material.opacity=Math.sin(p*Math.PI)*.125;});
     syncLamps?.();
+    updateSurf(t,state.wind);
     harbour.update(t,state.wind,state.dusk);
     interior.update(t);
     controls.update(elapsed);

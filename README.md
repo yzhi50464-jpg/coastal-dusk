@@ -8,9 +8,13 @@
 
 ## 打开项目
 
-[下载 v19 网页版](https://github.com/yzhi50464-jpg/coastal-dusk/releases/tag/v19) · [更新说明](CHANGELOG.md) · [海浪与漫游演示](https://github.com/yzhi50464-jpg/coastal-dusk/releases/download/v19/coastal-dusk-walk.mp4)
+[下载 v20 网页版](https://github.com/yzhi50464-jpg/coastal-dusk/releases/tag/v20) · [更新说明](CHANGELOG.md) · [16 秒拍岸演示](https://github.com/yzhi50464-jpg/coastal-dusk/releases/download/v20/coastal-dusk-surf.mp4)
 
 下载或解压项目后，用支持 WebGL 的 Chrome 或 Edge 打开根目录的 [index.html](index.html)。单文件版可以从对应版本的发布附件取得，或在本地运行构建命令生成 `offline/暮岸.html`。两种方式都可以离线运行。加载期间显示本场景横屏或竖屏的实拍封面，首帧就绪后自动进入实时三维画面。
+
+## 在礁岸看浪
+
+切到「海湾」或按 `1`，看木屋下方的礁石。右上角若显示三角形，点一下「继续画面」即可播放。开启系统的「减少动态效果」时，场景会默认暂停。想看更明显的飞沫，可以在「氛围设置」里调高「海风」。
 
 ## 沿主岸步行
 
