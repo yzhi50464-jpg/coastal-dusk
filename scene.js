@@ -218,6 +218,7 @@
   waterUniforms.uShoreMap.value=terrain.shoreField.texture;
   waterUniforms.uInlet.value.copy(terrain.inlet);
   waterUniforms.uShoreBounds.value.copy(terrain.shoreField.bounds);
+  ocean.addSpray(terrain.shoreField);
   // Layered, forested headlands rise continuously from a winding coast.
   function headland(cx,cz,width,depth,height,region='island'){
     const distant=region==='mountains',foothills=region==='village';
@@ -311,7 +312,7 @@
   const updatePines=CoastalHillside.plant({THREE, scene, groundY, shoreEdge, walk, cedars, night:atmosphereUniforms.uNight, noise2, coastHeight, coastFront,village,rock:rockAsset});
   CoastalGarden.create({ THREE, scene, groundY, walk, cedars, plantingHeight:terrain.plantingHeight, geometry, materials, lighting, makeMaterial });
 
-  const harbour=CoastalHarbour.create({ THREE, scene, geometry, lighting, water:waterUniforms });
+  const harbour=CoastalHarbour.create({ THREE, scene, geometry, lighting, water:waterUniforms, heave:ocean.heave });
   // Separate roof batches preserve real cutaway visibility after world-space merging.
   const cutawayGeometry=new THREE.Group();cutawayGeometry.name='Cutaway roof batches';scene.add(cutawayGeometry);
   // A batch uses world coordinates. Keep furniture, architecture and the roof

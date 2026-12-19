@@ -1,7 +1,7 @@
 /* A small gaff cutter at anchor, and terns over the channel. */
 (() => {
   'use strict';
-  function create({ THREE, scene, geometry, lighting, water }) {
+  function create({ THREE, scene, geometry, lighting, water, heave }) {
     const { mesh, rod, tube, sphere } = geometry;
     const boat = new THREE.Group();
     boat.name = 'Gaff cutter';
@@ -80,7 +80,7 @@
     function update(t,wind,night) {
       canvas.color.setRGB(.93-night*.83,.91-night*.777,1-night*.74);
       trim.color.set('#cb956a').multiplyScalar(1-night*.8);
-      boat.position.set(berth.x, -.15+.078*Math.sin(t*.83)*wind,berth.y);
+      boat.position.set(berth.x, -.15+heave(t,wind),berth.y);
       boat.rotation.set(.033*Math.sin(t*.91)*wind,-.74+Math.sin(t*.092)*.05,.018*Math.cos(t*.73)*wind);
       boat.updateMatrixWorld(true);
       water.uBoatInverse.value.copy(boat.matrixWorld).invert();
